@@ -469,3 +469,464 @@ Extra mechanics and detailed service configuration stay under their extra; orche
 validates identity and orders operations. Neither this module nor its descriptors
 introduces a second resource-operation implementation. Pool lifecycle and external
 routing details remain explicit lifecycle work, not an implicit host bridge.
+
+## Environment lifecycle contract — draft for owner review (2026-11-30)
+
+**Status: revised draft awaiting final owner acceptance; not implemented.** The
+owner accepted the previous decision register except for the session-stop policy,
+state/recovery simplification and busy exit code, and directed the revisions below.
+The version 1 persistent-resource model remains authoritative. No command's current
+behavior changes through this document. Task 2 (state, locking and Docker inspection)
+is blocked until the owner accepts this revised draft. The decision register records
+accepted choices and requested revisions; agent review is not owner acceptance.
+
+### Delivery and compatibility boundary
+
+Deliver in this order: contract; additive read-only observation foundations;
+new manifest environments end to end; deletion and remaining pool/external-service
+management; explicit legacy migration and deprecation. Existing commands retain
+current semantics during the first two stages. New entry points live under
+`fenced model ...`; the existing offline `model validate|plan` remains available.
+Public command dispatch changes only when manifest generation, create, start,
+stop and sessions work together with isolation and compatibility tests.
+
+Recommend explicit environment-kind dispatch during coexistence:
+
+- `--profile PATH --state-dir PATH` selects legacy execution; both are required.
+- `--env NAME` or `--manifest PATH` selects manifest execution, using the accepted
+  model selection rules. Mixing profile and manifest selectors is an error.
+- For ordinary environment commands, `FENCED_ENV` explicitly selects a manifest
+  when no CLI selector is supplied. An explicit profile overrides it, with a
+  diagnostic identifying the selected kind. An invalid explicit selection never
+  falls back to another kind.
+- Without explicit selection, one configured legacy default and no registered
+  manifests selects legacy; manifests and no legacy default use model selection.
+  Both kinds present, multiple candidates, or neither configured produce an
+  actionable selection error. Never choose by cwd or resource names. Errors
+  list names/paths only, not configuration contents or credentials.
+- The reused names `init` and `shell` require explicit CLI manifest selection to
+  take their new meanings during coexistence. `FENCED_ENV` or sole-manifest
+  discovery alone cannot reinterpret them. Bare `shell` remains the host shell;
+  bare `init` remains legacy initialization when a legacy default exists, otherwise
+  errors with the explicit new invocation. This exception is a proposed temporary
+  CLI compatibility rule, not a change to the model's selector.
+
+The table describes the proposed coexistence release, not current availability.
+“Manifest selected” includes the explicit-selector exception above.
+
+| Command | Legacy behavior retained | Manifest selected / new behavior |
+| --- | --- | --- |
+| `configure` | Generate legacy default JSON/settings as today | Reject manifest selectors; point to explicit `init` |
+| `init` | Create and start legacy resources as today | Generate manifest only; explicit `--env NEW` or `--manifest NEW_PATH` required |
+| `create` | Unsupported; explain legacy `init` | Allocate identity and instantiate stopped resources |
+| `start` | Start supporting services | Start created resources and establish readiness |
+| `stop [--sessions]` | Preserve existing legacy session behavior; reject new manifest-only flag | Refuse active sessions unless `--sessions`; otherwise stop supporting services |
+| `delete [--purge] [--sessions]` | Unsupported; no automatic legacy cleanup | Refuse active sessions unless `--sessions`; remove verified owned resources with accepted retention rules |
+| `plan` | Existing legacy read-only plan | Live read-only manifest plan; no apply or repair |
+| `validate` | Existing legacy validation | Offline manifest validation; runtime readiness is separate |
+| `meta`, `launch` | Workspace session, including existing alias | Actionable error directing to `shell --env NAME`; no silent alias switch |
+| `story [DIRECTORY]` | Existing story behavior | Actionable error directing to `shell --env NAME --story PATH` |
+| `shell` | Host tool shell, no arguments, unchanged | Agent session only with CLI manifest selector; optional `--story` |
+| `host-shell` | Additive alias for host tool shell | Always host tools; reject environment/session selectors |
+| `exec` | Host command with pinned tools | Unchanged, never a session command |
+| `doctor` | Host readiness checks | Unchanged; manifest execution performs its own readiness checks |
+| `upgrade-agent`, `refresh-service` | Existing explicit legacy operations | Reject; no conversion of receipts or implicit manifest service replacement |
+| `template` | Existing legacy configuration behavior | Reject manifest selectors pending a manifest-specific contract |
+| `model validate`, `model plan` | Independent offline model tools | Preserve offline inputs and exit codes; live observation is opt-in |
+
+Errors identify the selected kind, explain the unsupported operation and show a
+valid next command. Legacy state directories and receipts are never searched as
+manifest records. Old installed direct launchers/Make targets retain their current
+behavior and do not become manifest executors. Their migration belongs to the
+Makefile story. No legacy deprecation/removal date is set here.
+
+### Manifest generation and a concrete flow
+
+`init --env NAME` creates `~/.config/fenced/environments/NAME.yaml` exclusively;
+`init --manifest PATH` uses that explicit protected destination and its basename.
+They reject `--profile`, existing files (even identical ones), symlinks, unsafe
+ancestors, invalid names and agent-visible locations. Creation is atomic without
+replacement. Invalid inputs leave no manifest. Creating protected configuration
+parents is allowed; generating state records, UUIDs or Docker resources is not.
+Require workspace, runtime context, image and capability inputs sufficient for
+model validation; do not silently infer a remote runtime or available credentials.
+Defaults use private storage, restrictive proxy egress and the accepted external
+gateway capability. A missing gateway endpoint requires operator input; there is
+no invented endpoint. Explicitly opting out allows a gateway-free manifest, and
+`egress: none` requires omitting all external capabilities. Generated policy is
+shown/documented; it cannot silently grant all destinations. No network probes,
+image pulls, credential enrollment or automatic legacy conversion occur in init.
+
+For example, generate a protected `dev.yaml` for `/srv/work`, validate it, then
+`fenced create --env dev` creates stopped resources. `fenced start --env dev`
+checks readiness; `fenced shell --env dev --story feature-a` launches an agent with
+only `/srv/work/stories/feature-a` writable within the workspace, subject to the
+manifest grant. `fenced stop --env dev` refuses while that session is active;
+`fenced stop --env dev --sessions` explicitly ends sessions and stops services,
+retaining resources;
+`fenced delete --env dev` retains private data and the identity record. A later
+create reuses that verified data. This example describes future behavior only.
+
+### Protected state, locking and observation
+
+Recommend `~/.local/state/fenced/environments/<name>/` for protected environment
+state: `record.json` in the accepted model format, `operation.json` for a durable
+create/delete/purge journal and a minimal `runtime.json` start-permission marker.
+These are executor metadata, never added to the model's version 1 resource record.
+There is no sessions registry and no session-launch journal.
+The executor metadata contract is defined below; version 1 model records remain unchanged.
+No receipt conversion, implicit UUID allocation or directory creation in plan.
+Use operator-owned directories mode 0700 and files mode 0600; apply the model's
+path/ownership/link checks and all current/historical agent mount boundaries.
+Reject unsafe existing paths rather than chmod/chowning them. Use atomic durable
+replacement (temporary sibling, file sync, rename, parent sync) for updates.
+Protect opened paths against substitution; revalidate before each mutation.
+
+Use one host-local exclusive operation lock per environment name, covering UUID
+allocation, selection revalidation, observation, mutations and durable updates.
+Session launch participates until its labelled container has been inspected and
+started; it does not hold the lock throughout an interactive session. Concurrent
+stop therefore cannot miss an admitted session. Lock contention returns busy (4),
+without mutation; kernel-held locks release on process exit. A journal is not a
+lock and never authorizes deleting a supposedly stale lock file. Pool operations
+use independent locks; any multi-lock operation acquires pool names in sorted
+order before the environment lock and revalidates its inputs after acquisition.
+Final lock primitive/location must work on macOS and Linux and must not require
+creating state just to run read-only observation. Recommend locking existing state
+for readers when present, with an optimistic double-checked snapshot when absent.
+
+Records bind the environment name, UUID, normalized applied manifest and every
+private physical resource ID. Names do not establish ownership. Docker container
+and network IDs are physical identities; volumes require a creation UUID label
+bound to the protected record, not just their reusable name. Recommend namespaced
+labels `io.fenced.environment-id`, `io.fenced.pool-id`, `io.fenced.role`,
+`io.fenced.session-id`, and `io.fenced.volume-id`; translate these to model logical
+keys. Persistent resources still require record, physical ID and matching labels,
+never names alone. Sessions are identified by environment UUID, session UUID, role
+`session` and the matching derived container name, without a separate record.
+Only the trusted host operator can create Docker containers; agents have no Docker
+socket. Forged labels by that operator are outside this threat model. Inspect and
+act on the current container ID to avoid a name replacement race.
+
+A complete observation inventories desired names, recorded resources, all resources
+labelled for the environment UUID, sessions and selected/recorded pools. Inspect
+stopped containers too. Inspect foreign occupants of desired names and report
+conflicts rather than filtering them out. Verify context resolves to a local Unix
+socket, reject conflicting runtime overrides, and bind the snapshot to daemon
+identity as well as context for diagnostics. A changed daemon ID is a warning,
+not a blocker: recreating Colima can legitimately change it. Reobserve resources
+normally; changed/missing persistent physical IDs still trigger the accepted model's
+ownership/recovery rules. A daemon warning cannot bypass those rules.
+Do not expose credentials from raw Docker inspect output in plans or diagnostics.
+
+Only confirmed absence is absence. Permission failures, daemon errors, malformed
+responses, unsupported states or changing inventory invalidate the snapshot.
+Re-list and compare resource identities/statuses to detect concurrent changes;
+retry a bounded number of times, then fail incomplete. Task 2 must not present
+incomplete data as `complete: true`. Live `model plan --live` is recommended as an
+explicit additive option, mutually exclusive with supplied observation snapshots.
+It does no writes, image pulls, helper launches or probes requiring containers.
+Offline plan and validate remain unchanged. Mutation commands reobserve under lock;
+a previously successful plan never authorizes execution.
+
+For infrastructure, Docker created/running/exited containers map to
+created/running/stopped. Paused, restarting, dead or removal-in-progress
+infrastructure containers produce a blocking diagnostic, not an invented healthy
+state. Session states are handled separately by the explicit session-stop rules. Networks/volumes use the model's created status;
+retained volumes require durable retention evidence, never inference from names.
+The version 1 model does not represent session inventory or journals and rejects
+unexpected labelled resources. The adapter must enumerate these separately and
+validate session ownership, not discard them to obtain a clean plan. A versioned
+adapter envelope may carry daemon identity, sessions, journal and readiness beside
+the unmodified model input/output. Any necessary model interface extension needs
+explicit specification and regression coverage before implementation, not a second
+planner or silent weakening of unexpected-resource checks.
+
+### Executor metadata and live-plan boundary
+
+Keep executor metadata minimal. All files use strict version/type/unknown-field
+validation, protected JSON loading and bounded inputs. No credentials or raw Docker
+inspect documents belong in state. UUIDs are canonical; digests are SHA-256.
+
+| Document | Required data |
+| --- | --- |
+| `runtime.json` | `version: 1`, `environment_id`, `daemon_id` (last observed, diagnostic only), `started` (boolean); no generation counter or session registry |
+| `operation.json` (only when create/delete/purge is pending) | `version: 1`, `environment_id`, `operation_id`, `verb` (create/delete/purge), `target_digest`, `target_manifest`, `phase` (pending/failed), ordered `steps`; each step has action, role, kind, name, intended creation UUID or null, prior physical ID or null, resulting physical ID or null, and status (pending/complete) |
+
+Create initializes `started: false`. Start sets it false before attempting service
+startup and true only after all readiness checks succeed. Stop/delete set it false
+only after the active-session refusal check passes, before any stop/removal. A
+failed or interrupted start/stop therefore leaves new session launches disabled.
+Missing runtime metadata also disables launches; an explicit successful start can
+restore the marker after normal identity checks. Read-only tools never create or
+repair it. The marker is necessary even when no service containers exist, but it is
+never sufficient: every session launch rechecks current readiness, applied-versus-
+desired configuration, ownership and absence of a pending operation under the lock.
+There is no start/stop/session journal. Start and stop retry from observed state.
+A refused stop/delete leaves the marker and resources unchanged.
+
+Create/delete/purge hold the lock across journal and record updates. These files
+are not assumed atomically updated together: the journal permits recovery of an
+interrupted persistent-resource mutation. A create no-op on an unchanged running
+environment preserves the marker; reconciliation of changed configuration clears it.
+
+`model plan --live` returns a versioned envelope containing the unchanged model
+plan plus `runtime` (context/daemon ID), observed `sessions`, `pending_operation`,
+`readiness` (not-assessed for inspection-only checks), `warnings`, `conflicts` and
+`executable: false`. Include observation completeness explicitly. On incomplete
+inspection return runtime failure with no purported complete model plan. Daemon-ID
+changes appear in warnings and alone do not change a successful exit status.
+Complete observations with ownership conflicts return conflict status even if the
+inner model would otherwise succeed. Resource derivation/change classification
+still come from `fenced_model.py`; this is not a second planner.
+
+Complete raw inventory must survive classification. Separate session containers
+from infrastructure input only when their environment UUID matches the selected
+record, their canonical session UUID and `session` role labels are valid, and the
+name equals `resource_name(environment, 'session', session_uuid)`. Identify them
+from Docker, not sessions.json or a launch journal. Duplicate session UUIDs or
+malformed session identity are conflicts. All other unexpected labelled objects
+remain blocking conflicts. Foreign occupants whose metadata cannot satisfy the
+model observation validator are reported as adapter conflicts; never falsely
+declare them absent or emit a clean plan. Extra namespaced lifecycle labels are
+checked and projected to the model's exact logical label fields without erasing
+persistent ownership mismatches. Offline observation-file behavior is unchanged.
+
+Task 2 implements only observation/read paths and locking foundations. Production
+record/journal/marker writes belong to the later executor slice; tests of writer
+primitives, if prepared earlier, use isolated fixture state. No task 2 command may
+create lock files or directories merely to inspect an absent environment.
+
+### State and transition contract
+
+Keep the model's resource states `absent`, `created`, `running`, `stopped`,
+`partial`, `retained`; `unknown` means insufficient observation, never success.
+Readiness and the last operation outcome are separate from aggregate resource
+state. An environment without service containers can remain model-state `created`
+after start: record `started: true` separately. Sessions require that marker plus
+current readiness. Once the session refusal check passes, stop clears the marker
+before stopping anything, including in this no-service case.
+
+Before mutation: validate selected manifest and protected state, acquire locks,
+verify runtime and complete ownership, compare changes, check applicable image/tool
+and capability prerequisites; journal intent only for create/delete/purge. Fail
+before mutation for foreign ownership, missing records, identity-breaking change
+or unsupported capability.
+No lifecycle command automatically adopts a resource or changes another environment.
+
+| Operation / starting condition | Result and repeat behavior |
+| --- | --- |
+| `create`: absent, no record | Allocate UUID once under lock; persist identity/intent before Docker creation; create resources in dependency order, never start services or sessions |
+| `create`: retained | Reuse only matching recorded private volume IDs/labels and the same UUID; create missing non-data resources stopped |
+| `create`: complete created/stopped/running, unchanged manifest | Verify and succeed without restart, replacement or data writes; running stays running |
+| `create`: partial | Resume the same journaled create after verifying every completed step; unjournaled missing data or changed physical IDs block repair |
+| `start`: created/stopped | Start in dependency order; wait for policy and service readiness; admit sessions only on full success |
+| `start`: running, unchanged manifest | Revalidate readiness, no restart; failed readiness returns failure and closes new session admission |
+| `start`: absent/retained | Error directing to create; never implicitly provision |
+| `start`: partial | Reobserve; if all required resources exist with verified ownership, start only stopped services and recheck readiness; missing/conflicting resources require recovery |
+| `stop`: created/running/stopped | Refuse active sessions unless `--sessions`; after that check clear started marker, stop any explicitly selected sessions then services in reverse dependency order; preserve networks/data; repeats verify and succeed |
+| `stop`: absent/retained | Verified no-op; do not allocate identity or touch retained data |
+| `stop`: partial | Apply the same session refusal/--sessions rule; stop only verified recorded survivors with complete conflict-free inventory; report unresolved damage, never claim repaired |
+| `delete`: created/running/stopped | Refuse active sessions unless `--sessions`; clear started marker and perform stop; remove owned session/service containers then networks; retain private volumes and UUID record |
+| `delete`: retained | Verify retained ownership and succeed without recreation |
+| `delete`: absent | Verified no-op; no new state |
+| `delete`: partial | Apply session refusal/--sessions rule even on retry; resume matching deletion journal, otherwise require explicit recovery assessment |
+| `delete --purge`: any recorded state | Same session refusal/--sessions and stop/removal protocol, then remove verified private volumes; retire record only after complete confirmed removal |
+| `delete --purge`: absent, no record | Verified no-op; named or labelled leftovers without ownership record are conflicts, not purge targets |
+| Any operation: unknown/incomplete inventory or ownership conflict | Fail closed, report observations needed; no mutation |
+
+The session check applies to every stop/delete/purge, including partial-state
+recovery and retries, and precedes marker/journal writes or Docker mutation. Under
+the lock, list owned active sessions by container name/ID and session UUID. Without
+`--sessions`, refuse with conflict code 3 and show the same command with `--sessions`,
+explaining that it terminates running agents/tmux and may lose unsaved work. The
+operator may instead exit those sessions and retry. A session present in an
+otherwise absent/retained inventory must not be hidden by a nominal no-op.
+
+With `--sessions`, gracefully stop those sessions with a 30-second grace period,
+then terminate the same inspected containers if necessary and report escalation.
+If one cannot be stopped, fail before stopping supporting services or removing
+networks. Never silently detach or act on legacy/foreign sessions. Confirm exit
+before removing ephemeral session containers; leave workspace and persistent
+volumes untouched. No session registry is written. Include created-but-not-started,
+running, paused and restarting sessions as active; only confirmed exited/dead
+sessions are inactive. Unsupported session states fail closed. Paused/restarting
+sessions may be stopped through this explicit protocol; unsupported infrastructure
+states retain the blocking rules above.
+
+A changed manifest does not authorize replacement of running resources. Recommend
+requiring zero active sessions and an explicit stop before applying any in-place
+change; `create` then reconciles stopped non-data resources under a journal and
+`start` enables launches after fresh readiness checks. Preserve removed capability
+data in the record. Data-format migrations are never inferred from an image change. Unsupported
+reconciliation returns an actionable error, not a fallback to legacy Make targets.
+Identity-breaking changes always require a new environment. Stop/delete use the
+last applied manifest for safe teardown even when current desired configuration
+has changed, but require the selected manifest to remain valid and protected;
+missing/invalid manifests require explicit operator recovery, not bypass flags.
+
+### Interruptions, retained data and recovery
+
+For create/delete/purge only, persist operation UUID, verb, target manifest digest,
+resource role/name, intended creation UUID where applicable and step status before
+each persistent-resource side effect; then persist the observed physical ID and
+completion. Crashes between Docker creation and record update require reconciliation
+against that exact journaled intent and labels. A name alone is never recovery
+evidence. If persistent identity cannot be proven, report conflict; do not recreate,
+relabel or remove the object. Model observations alone do not establish recovery
+authority. Session stop/removal within deletion is reobserved, not separately journaled.
+
+On error preserve completed work and journal evidence; never automatically roll
+back by deleting data. Retry the same operation/digest from fresh observation.
+A different mutation while create/delete/purge is pending is rejected with the
+resume command, except stop with its normal session refusal/--sessions behavior.
+Stop preserves the pending journal, clears the started marker after passing the
+session check, and halts verified survivors. Resumed create does not enable sessions;
+an explicit successful start is required after the pending operation completes.
+
+Start/stop have no operation journal: each retry reobserves verified resources,
+starts/stops only what remains necessary and repeats readiness checks. An interrupted
+start leaves the started marker false; an interrupted stop likewise prevents new
+launches. Neither operation recreates missing persistent resources. Session launch
+has no journal: if interrupted, Docker labels expose any remaining container to
+later inspection/stop. Retry allocates a fresh session UUID and does not silently
+resume or adopt the earlier interactive process. Report existing active sessions
+so the operator can decide whether another session is wanted. Do not auto-start
+after crashes.
+
+Failed start may leave some services running, but permits no new sessions. Failed
+stop/delete/purge retains identity and recovery metadata and reports remaining
+resources. Purge retires the UUID only after private resources are confirmed absent;
+repeating an interrupted purge uses the original UUID. External services and pools
+are never deletion targets. Check references across recorded environments/sessions
+before pool retirement (sessions are observed, not registered); an environment
+operation cannot retire a pool.
+
+Ordinary delete records retained private volume identities, including data from
+removed capabilities, before dropping non-data records. Same-name recreation uses
+that UUID and revalidates every volume. A different physical volume with the same
+name blocks reuse. Missing retained data is not replaced with an empty volume.
+After successful purge, a fresh create gets a new UUID and cannot adopt leftovers.
+
+Orphan adoption/purge assessment is a separate explicit recovery workflow, not an
+implicit `create` option in the first release. Recommend initially returning an
+actionable diagnostic with resource identity evidence and requiring a separately
+specified recovery command before `--adopt-retained` is implemented. Legacy receipts
+never qualify as model records. Adoption must verify data/identity and persist a
+new record under lock; this draft does not authorize that operator action.
+
+### Sessions, policy and capability readiness
+
+Recommend `shell --env NAME` for workspace sessions and
+`shell --env NAME --story VALUE` for story sessions (`--manifest` may substitute).
+A bare story name resolves only to `<workspace.root>/stories/<name>`; values with
+path separators resolve relative to the caller, and absolute paths remain absolute.
+Use `./name` to disambiguate a cwd-relative path. Require an existing canonical
+directory strictly below `workspace.root/stories`, never that tree itself, and
+wholly within an explicitly writable manifest subtree. Reject symlink escapes.
+A nested directory grants only that selected directory, not its parent story.
+No basename search, story creation or ancestor guessing. Missing `--story` value
+is an error; omission means workspace session, not implicit cwd story selection.
+
+Workspace sessions receive exactly the manifest's writable subtrees. Story sessions
+receive only the selected subtree writable within the workspace; other workspace
+paths remain read-only. Persistent home/cache are separately declared mounts.
+Neither environment variables nor direct-launcher defaults may widen these grants.
+Check historical/unregistered mounts against protected policy/state storage and
+verify image/tool compatibility before launch. Preserve read-only container root,
+dropped capabilities, no-new-privileges and no host Docker socket/provider credentials.
+
+Allocate a fresh session UUID under the environment lock, verify readiness, create
+the labelled container, inspect its identity and start it before releasing the lock.
+Do not persist a session registry or launch journal.
+No new session is admitted during a lifecycle transition or pending recovery.
+Two concurrent sessions for the same story get distinct UUIDs; this is not file
+write isolation, and callers still need separate worktrees when appropriate.
+
+Create generates egress configuration from the normalized manifest into protected
+state with a digest bound to the applied manifest. Start verifies the actual
+internal/upstream attachments and policy before admitting sessions. Proxy mode
+implements exact/suffix hostname rules and explicit TCP destinations without an
+open fallback; none has no external route. Policy checks must include allowed and
+denied traffic through the actual agent path in isolated integration tests.
+Do not use the static legacy squid.conf as authority for manifest environments.
+
+Resolve images to IDs, check local socket and host/daemon/image architecture, probe
+required tool/library versions and managed service compatibility. Missing images
+or tooling produce explicit acquisition guidance; no automatic pulls. Start may
+use explicitly documented transient owned readiness probes; task 2 read-only plan
+may not. Keep such probes in the observed session namespace with valid session identity
+labels; inspect and clean up their actual container IDs without a launch journal.
+Interrupted probes remain discoverable by the same session rules.
+
+External references grant neither network attachment nor permission to mutate the
+provider. Require a separately agreed route for each environment and prove endpoint
+readiness from the session network. Default external gateway routing is required
+in the end-to-end slice, not deferred past it. The existing gateway's fixed network
+is not proof of reachability. Provider-owned attachment changes require provider
+agreement; this draft makes no such agreement. Keep mechanics in the owning extra.
+Unsupported modes/routes fail before resource mutation where detectable, otherwise
+start fails with admission closed. Existing pool consumption likewise requires
+verified independent records/physical volumes before create; provisioning can follow.
+
+### Acceptance scenarios and owner decision register
+
+Implementation must demonstrate the following with isolated fixtures and disposable
+owned resources; spec review alone is not runtime evidence:
+
+1. Legacy-only initialization/start/stop/shell and explicit profiles keep their
+   behavior. Coexistence, multiple manifests, invalid selectors and reused bare
+   names follow the dispatch table without silent fallback.
+2. Init produces model-valid YAML without Docker access, overwrite or UUID/state
+   allocation. Unsafe policy paths and ambiguous destinations fail without writes.
+3. Live planning includes stopped sessions, foreign name collisions, orphan labels,
+   pooled volumes and daemon-change warnings; daemon change alone does not block,
+   but persistent ID mismatches do. Failed inspection never becomes absence.
+4. Concurrent creates allocate one UUID; concurrent launch/stop cannot leave an
+   undiscoverable admitted session. Readers detect concurrent inventory changes.
+   Lock contention returns 4, distinct from conflict/recovery-required 3.
+5. Create never starts services; start checks readiness before launch, including
+   no-service environments. Repeat operations preserve resource IDs and data.
+6. Interrupt create/delete/purge around Docker side effects and record updates;
+   journal recovery proves persistent ownership or reports conflict without data
+   loss. Interrupt start/stop and session launch: observation and the started marker
+   support safe retry without operation journals or a sessions registry.
+7. Stop/delete/purge without --sessions refuse and list active owned sessions
+   without mutation; with --sessions they stop sessions first, report timeout
+   escalation and fail honestly on termination failure. Data and legacy sessions
+   remain untouched. Retrying never bypasses the explicit session opt-in.
+8. Delete/recreate preserves verified retained data; purge leaves pools/external
+   services untouched. Changed/missing volume identity blocks reuse or deletion.
+9. Story resolution rejects escapes and parent-tree writes; environment overrides
+   cannot widen grants. Sessions get unique IDs and correct image/tool requirements.
+10. Egress allow/deny and external routing/readiness are verified from the real
+    session network; readiness failure prevents new sessions. No live installations
+    are used for migration or cleanup without separate operator authorization.
+
+The owner accepted the original register (base `dc23144`, diff `da15b893...`)
+except the changes marked revised below. Revised rows implement the owner's explicit
+instructions; final acceptance of this full revised draft remains pending. No row
+authorizes dependent code before that acceptance.
+
+| Decision | Contract / recommendation | Review status |
+| --- | --- | --- |
+| Command dispatch and reused names | Coexistence table, explicit CLI manifest opt-in for init/shell; defer removal of legacy behavior to migration | Accepted, unchanged |
+| Session names and story resolution | shell/--story and host-shell, deterministic name/path resolution and no implicit cwd story | Accepted, unchanged |
+| Active sessions on stop/delete | Refuse and list active owned sessions unless --sessions; explicit opt-in permits 30-second graceful stop then termination, never silent detach | Revised per owner |
+| Reconciliation and recovery | Stopped, session-free environments for in-place changes; journal create/delete/purge only; retry start/stop from observation and preserve persistent identity checks | Revised per owner |
+| State/observation interface | Metadata fields above: minimal started marker, no generation/session registry; sessions identified by labels and derived name; no launch journal; daemon mismatch warning only | Revised per owner |
+| Lock behavior | Host-local per-name locks, immediate busy error, ordered pool locks; read-only observation never creates state | Accepted; busy code clarified below |
+| Retained-data recovery | Accepted retention/purge; diagnose orphans and defer adoption execution to an explicit reviewed recovery workflow | Accepted, unchanged |
+| External integration and pool scope | Routing/readiness for every supported external capability in the end-to-end slice, preprovisioned pools; request provider agreement for per-environment gateway routing without host bridge | Accepted; agreement request required, not agreement |
+| Runtime reporting | Offline model codes unchanged; lifecycle 0 success, 2 invalid input/selection, 3 conflict/recovery required (including active-session refusal), 4 lock busy, 1 runtime failure; launched session propagates agent exit status | Revised per owner |
+
+Outstanding review items: accept this revised draft and resolve the separately
+requested gateway routing agreement before end-to-end integration. Recommendation:
+accept these owner-directed revisions; require Fenced and gateway owners to agree
+routing/attachment ownership and readiness evidence before implementation depends
+on that cross-unit change.
+
+Owner acceptance must identify the reviewed specification revision (base commit and
+uncommitted diff hash until committed), accepted rows and any remaining deferrals.
+Task 2 remains blocked until acceptance; acceptance does not authorize live changes,
+migration, deployment, cleanup, commits to master or pushes.
