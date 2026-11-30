@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline, additive model interface; legacy lifecycle commands are unchanged."""
+"""Read-only model interface; offline by default, live inspection is opt-in."""
 import argparse
 import json
 from pathlib import Path
@@ -26,9 +26,26 @@ def main(argv=None):
     parser.add_argument('--record', help='protected version 1 state snapshot, never a legacy receipt')
     parser.add_argument('--observed', help='protected complete offline resource inventory; absence means unknown')
     parser.add_argument('--session', help='canonical UUID for proposed session naming')
+    parser.add_argument('--live', action='store_true', help='plan from protected host state and complete read-only Docker inspection')
     args = parser.parse_args(argv)
+    if args.live and (args.action != 'plan' or args.record or args.observed):
+        parser.error('--live requires plan and cannot be combined with --record or --observed')
     try:
         filename = model.select(args.env, args.manifest)
+        if args.live:
+            import fenced_live
+            import fenced_observe
+            import fenced_state
+            try:
+                result, code = fenced_live.plan(filename, args.agent_writable, args.pool_directory, args.session)
+            except fenced_state.Busy as exc:
+                print('fenced model: ' + str(exc), file=sys.stderr)
+                return 4
+            except (fenced_observe.InspectionError, fenced_state.Changed) as exc:
+                print('fenced model: ' + str(exc), file=sys.stderr)
+                return 1
+            print(json.dumps(result, indent=2, sort_keys=True))
+            return code
         manifest = model.load_manifest(filename, args.agent_writable)
         writable = model.workspace_boundaries(writable=args.agent_writable, selected=filename)
         def load(path):
@@ -51,7 +68,7 @@ def main(argv=None):
         result = model.plan(filename.stem, manifest, record, load(args.observed), args.session, pools)
         print(json.dumps(result, indent=2, sort_keys=True))
         return 3 if result['conflicts'] or result['requires_new_environment'] else 0
-    except (model.Error, OSError, ValueError, TypeError, RecursionError) as exc:
+    except (model.Error, OSError, ValueError, TypeError, AttributeError, RecursionError) as exc:
         # Never echo arbitrary YAML/credential contents through parser exceptions.
         message = str(exc) if isinstance(exc, model.Error) else 'invalid or inaccessible input; check types, paths, UUIDs and endpoint ports'
         print('fenced model: ' + message, file=sys.stderr)

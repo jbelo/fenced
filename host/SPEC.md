@@ -470,15 +470,12 @@ validates identity and orders operations. Neither this module nor its descriptor
 introduces a second resource-operation implementation. Pool lifecycle and external
 routing details remain explicit lifecycle work, not an implicit host bridge.
 
-## Environment lifecycle contract — draft for owner review (2026-11-30)
+## Environment lifecycle contract — accepted (2026-11-30)
 
-**Status: revised draft awaiting final owner acceptance; not implemented.** The
-owner accepted the previous decision register except for the session-stop policy,
-state/recovery simplification and busy exit code, and directed the revisions below.
-The version 1 persistent-resource model remains authoritative. No command's current
-behavior changes through this document. Task 2 (state, locking and Docker inspection)
-is blocked until the owner accepts this revised draft. The decision register records
-accepted choices and requested revisions; agent review is not owner acceptance.
+**Status: accepted by the owner on 2026-11-30.** Task 2 implements only the
+read-only state/locking/observation foundations and additive `model plan --live`.
+Lifecycle execution remains future work; existing commands keep their behavior.
+Persistent resource ownership follows the version 1 model above.
 
 ### Delivery and compatibility boundary
 
@@ -903,30 +900,55 @@ owned resources; spec review alone is not runtime evidence:
     session network; readiness failure prevents new sessions. No live installations
     are used for migration or cleanup without separate operator authorization.
 
-The owner accepted the original register (base `dc23144`, diff `da15b893...`)
-except the changes marked revised below. Revised rows implement the owner's explicit
-instructions; final acceptance of this full revised draft remains pending. No row
-authorizes dependent code before that acceptance.
+The owner accepted the following decisions on 2026-11-30, including the requested
+session, metadata and exit-code revisions. Gateway routing agreement remains a
+separate dependency for the end-to-end slice.
 
 | Decision | Contract / recommendation | Review status |
 | --- | --- | --- |
 | Command dispatch and reused names | Coexistence table, explicit CLI manifest opt-in for init/shell; defer removal of legacy behavior to migration | Accepted, unchanged |
 | Session names and story resolution | shell/--story and host-shell, deterministic name/path resolution and no implicit cwd story | Accepted, unchanged |
-| Active sessions on stop/delete | Refuse and list active owned sessions unless --sessions; explicit opt-in permits 30-second graceful stop then termination, never silent detach | Revised per owner |
-| Reconciliation and recovery | Stopped, session-free environments for in-place changes; journal create/delete/purge only; retry start/stop from observation and preserve persistent identity checks | Revised per owner |
-| State/observation interface | Metadata fields above: minimal started marker, no generation/session registry; sessions identified by labels and derived name; no launch journal; daemon mismatch warning only | Revised per owner |
-| Lock behavior | Host-local per-name locks, immediate busy error, ordered pool locks; read-only observation never creates state | Accepted; busy code clarified below |
+| Active sessions on stop/delete | Refuse and list active owned sessions unless --sessions; explicit opt-in permits 30-second graceful stop then termination, never silent detach | Accepted |
+| Reconciliation and recovery | Stopped, session-free environments for in-place changes; journal create/delete/purge only; retry start/stop from observation and preserve persistent identity checks | Accepted |
+| State/observation interface | Metadata fields above: minimal started marker, no generation/session registry; sessions identified by labels and derived name; no launch journal; daemon mismatch warning only | Accepted |
+| Lock behavior | Host-local per-name locks, immediate busy error, ordered pool locks; read-only observation never creates state | Accepted |
 | Retained-data recovery | Accepted retention/purge; diagnose orphans and defer adoption execution to an explicit reviewed recovery workflow | Accepted, unchanged |
 | External integration and pool scope | Routing/readiness for every supported external capability in the end-to-end slice, preprovisioned pools; request provider agreement for per-environment gateway routing without host bridge | Accepted; agreement request required, not agreement |
-| Runtime reporting | Offline model codes unchanged; lifecycle 0 success, 2 invalid input/selection, 3 conflict/recovery required (including active-session refusal), 4 lock busy, 1 runtime failure; launched session propagates agent exit status | Revised per owner |
+| Runtime reporting | Offline model codes unchanged; lifecycle 0 success, 2 invalid input/selection, 3 conflict/recovery required (including active-session refusal), 4 lock busy, 1 runtime failure; launched session propagates agent exit status | Accepted |
 
-Outstanding review items: accept this revised draft and resolve the separately
-requested gateway routing agreement before end-to-end integration. Recommendation:
-accept these owner-directed revisions; require Fenced and gateway owners to agree
-routing/attachment ownership and readiness evidence before implementation depends
-on that cross-unit change.
+Outstanding integration item: resolve the gateway routing agreement before the
+end-to-end slice relies on it. Acceptance does not authorize live changes,
+migration, deployment, cleanup, merging to master or pushing.
 
-Owner acceptance must identify the reviewed specification revision (base commit and
-uncommitted diff hash until committed), accepted rows and any remaining deferrals.
-Task 2 remains blocked until acceptance; acceptance does not authorize live changes,
-migration, deployment, cleanup, commits to master or pushes.
+### Read-only foundations interface
+
+`fenced model plan --live` uses the selected manifest and its protected
+`~/.local/state/fenced/environments/<name>/` metadata. It rejects `--record`,
+`--observed` and `validate --live`. Offline commands are unchanged. The envelope
+includes `complete`, `observations`, `plan`, observed sessions, pending operation,
+runtime, warnings, conflicts, `readiness: not-assessed` and `executable: false`.
+If a foreign object cannot be represented in the model schema, `observations` and
+`plan` are null and adapter conflicts explain why; it is never reported absent.
+Failed/incomplete inspection emits no envelope. Exit codes are 0 success,
+1 inspection failure/concurrent input change, 2 invalid or unsafe input,
+3 conflict/recovery required and 4 lock contention.
+
+The environment directory itself is the lock inode (`flock`, nonblocking exclusive,
+read-only descriptor on macOS/Linux). Future writers must use the same lock and
+must never replace the directory while holding it. Readers do not create an absent
+directory or a lock file; they verify it remains absent after observation. They
+reload protected inputs and compare complete Docker inventories to detect changes.
+
+Executor state uses strict JSON, mode 0600 and a mode 0700 environment directory.
+Journal step fields are `action` (create/remove/retain), `role`, `kind`, `name`,
+`creation_id` (UUID or null), `prior_id`, `result_id` (physical IDs or null), and
+`status` (pending/complete). The target digest is SHA-256 of normalized manifest JSON
+with sorted keys and compact separators. A completed delete is represented by a
+volume-only record with no pending journal; matching volumes can then be observed
+as retained. Pending operations never establish retention merely from volume names.
+
+The adapter uses only context inspection, daemon info, lists and resource inspection.
+It performs no readiness probes, image pulls, writes, helpers or resource operations.
+It compares identity/status/labels across bounded scans; unrelated inspect fields
+(including credentials) are discarded and never printed. This is inspection of
+observed ownership, not proof of service readiness or permission to mutate resources.

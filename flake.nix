@@ -53,6 +53,9 @@
                 mkdir -p "$out/bin/run-shell.d" "$out/lib/host-extras" "$out/lib/model-capabilities"
                 ${lib.concatMapStrings (dir: if builtins.pathExists (dir + "/model-capability.json") then "install -m 0644 ${dir}/model-capability.json $out/lib/model-capabilities/${builtins.baseNameOf dir}.json\n" else "") extraDirs}
                 install -m 0644 ${./host/lib/fenced_model.py} "$out/lib/fenced_model.py"
+                install -m 0644 ${./host/lib/fenced_state.py} "$out/lib/fenced_state.py"
+                install -m 0644 ${./host/lib/fenced_observe.py} "$out/lib/fenced_observe.py"
+                install -m 0644 ${./host/lib/fenced_live.py} "$out/lib/fenced_live.py"
                 ${lib.concatMapStrings (dir: if builtins.pathExists (dir + "/host-profile.json") then "install -m 0644 ${dir}/host-profile.json $out/lib/host-extras/${builtins.baseNameOf dir}.json\n" else "") extraDirs}
                 ${lib.concatMapStrings (dir: if builtins.pathExists (dir + "/host-profile.py") then "install -m 0644 ${dir}/host-profile.py $out/lib/host-extras/${builtins.baseNameOf dir}.py\n" else "") extraDirs}
                 install -m 0644 ${./host/lib/fenced_services.py} "$out/lib/fenced_services.py"

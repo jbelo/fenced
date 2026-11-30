@@ -1,0 +1,54 @@
+"""Additive live planning, with no state writes or Docker resource mutations."""
+from pathlib import Path
+
+import fenced_model as model
+import fenced_observe as observe
+import fenced_state as state
+
+
+def _inputs(filename, writable, pool_directory, directory):
+    manifest = model.load_manifest(filename, writable)
+    roots = model.workspace_boundaries(writable=writable, selected=filename)
+    snapshot, roots = state.load(directory, filename, manifest, roots)
+    names = {v[7:] for v in manifest['storage'].values() if v.startswith('shared:')}
+    if snapshot['record']:
+        names.update(snapshot['record'].get('pools', []))
+    pool_root = Path(pool_directory) if pool_directory else Path.home() / '.local/state/fenced/pools'
+    pools = {}
+    for name in sorted(names):
+        value = state.read_json(pool_root / (model.name(name) + '.json'), roots)
+        if value is not None:
+            pools[name] = value
+    # Validate all registry/record inputs before contacting Docker.
+    model.plan(filename.stem, manifest, snapshot['record'], pool_registry=pools)
+    return manifest, snapshot, pools
+
+
+def plan(filename, writable=(), pool_directory=None, session=None, docker=None):
+    filename = Path(filename)
+    directory = Path.home() / '.local/state/fenced/environments' / filename.stem
+    roots = model.workspace_boundaries(writable=writable, selected=filename)
+    with state.environment_lock(directory, roots):
+        manifest, snapshot, pools = _inputs(filename, writable, pool_directory, directory)
+        if session is not None:
+            model.identifier(session)
+        runtime, observed, sessions, conflicts, warnings = observe.observe(filename.stem, manifest, snapshot, pools, docker)
+        if (manifest, snapshot, pools) != _inputs(filename, writable, pool_directory, directory):
+            raise state.Changed('protected inputs changed during observation; retry')
+        inner = None
+        if observed is not None:
+            inner = model.plan(filename.stem, manifest, snapshot['record'], observed, session, pools)
+            conflicts.extend(inner['conflicts'])
+            if snapshot['record']:
+                actual = {(r['kind'], r['name']) for r in observed['resources']}
+                for resource in snapshot['record']['resources']:
+                    if (resource['kind'], resource['name']) not in actual:
+                        conflicts.append(resource['name'] + ': recorded resource absent; recovery required')
+        if snapshot['operation']:
+            conflicts.append('pending ' + snapshot['operation']['verb'] + ' operation; recovery required')
+        result = {'version': 1, 'name': filename.stem, 'runtime': runtime, 'complete': True,
+                  'observations': observed, 'plan': inner, 'sessions': sessions,
+                  'pending_operation': snapshot['operation'], 'readiness': 'not-assessed',
+                  'warnings': warnings, 'conflicts': sorted(set(conflicts)), 'executable': False}
+        code = 3 if result['conflicts'] or (inner and inner['requires_new_environment']) else 0
+    return result, code
