@@ -215,3 +215,11 @@ make -f extras/foundationdb/Makefile fdb-clean-data
 - `agent-fdb-build` downloads the client package from the FoundationDB GitHub release matching `FDB_VERSION`.
 - This addon is intentionally separate from the main harness so non-FoundationDB users do not pay the complexity cost.
 - If you do not need client libraries in the agent image, you can skip `agent-fdb-build` and just run the database container for integration tests.
+
+## Manifest model planning
+
+`model-capability.json` declares the new offline planner's managed/external modes
+and matching `fdbcli`/client-library requirements. See the authoritative
+[host manifest model](../../host/SPEC.md#manifest-and-environment-model-version-1).
+It does not start FoundationDB, configure a database or install cluster files.
+The existing Make targets and agent usage bundle are unchanged.

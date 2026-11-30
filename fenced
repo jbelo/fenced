@@ -18,6 +18,7 @@ Usage: fenced COMMAND [ARGS...]
   configure --workspace PATH [--extra story-setup] [--image IMAGE]
                          Configure a fresh default environment
   template [PATH|--off]  Select or disable the read-only workspace template
+  model plan|validate    Inspect the new YAML model offline (no lifecycle changes)
   plan                   Inspect the environment without changes
   init                   Initialize its resources and start services
   upgrade-agent --profile PATH --state-dir PATH --image IMAGE  Select a new agent image
@@ -40,7 +41,7 @@ HELP
 command=${1:---help}
 case "$command" in
   -h|--help|help) usage; exit 0 ;;
-  configure|template|shell|exec|doctor|validate|plan|init|launch|meta|story|start|stop|refresh-service|upgrade-agent) shift ;;
+  model|configure|template|shell|exec|doctor|validate|plan|init|launch|meta|story|start|stop|refresh-service|upgrade-agent) shift ;;
   *) printf 'Unknown command: %s\n' "$command" >&2; usage >&2; exit 2 ;;
 esac
 if [[ "$command" == exec && $# == 0 ]]; then
@@ -67,6 +68,7 @@ fi
 [[ -f "$checkout/flake.lock" ]] || { printf 'Missing flake.lock in Fenced checkout\n' >&2; exit 1; }
 nix_args=(--extra-experimental-features 'nix-command flakes' develop --no-update-lock-file "$checkout#host")
 case "$command" in
+  model) exec nix "${nix_args[@]}" --command fenced-model "$@" ;;
   shell) export PATH="$checkout:$PATH"; exec nix "${nix_args[@]}" ;;
   exec) exec nix "${nix_args[@]}" --command "$@" ;;
   upgrade-agent) exec nix "${nix_args[@]}" --command python3 "$checkout/host/upgrade-agent.py" --source "$checkout" "$@" ;;

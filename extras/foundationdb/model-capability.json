@@ -1,0 +1,1 @@
+{"id":"foundationdb","modes":["managed","external"],"tools":["fdbcli:{version}","libfdb_c:{version}"],"data":true,"versioned":true}

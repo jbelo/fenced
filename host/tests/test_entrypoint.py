@@ -59,6 +59,10 @@ class EntrypointTests(unittest.TestCase):
         for args in [('wrong',), ('exec',), ('shell', 'unexpected')]:
             self.assertEqual(self.run_entry(*args).returncode, 2)
 
+    def test_model_is_additive(self):
+        args = json.loads(self.run_entry('model', 'plan', '--env', 'company').stdout)['args']
+        self.assertEqual(args[-5:], ['--command', 'fenced-model', 'plan', '--env', 'company'])
+
     def test_shell_and_validate(self):
         shell = json.loads(self.run_entry('shell').stdout)['args']
         self.assertNotIn('--command', shell)

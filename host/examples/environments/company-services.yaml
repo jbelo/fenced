@@ -1,0 +1,37 @@
+version: 1
+runtime:
+  context: default
+workspace:
+  root: /srv/workspaces/company
+  writable: [stories]
+image:
+  reference: go-agent-fdb
+  tools: [agentctl, 'fdbcli:7.3.68', 'libfdb_c:7.3.68']
+storage:
+  agenthome: private
+  gomodcache: shared:company
+egress:
+  mode: proxy
+  image: go-agent-egress-proxy-image
+  # Domain rules mirror the checked-in Squid policy; trim to required providers.
+  allow:
+    - .anthropic.com
+    - .claude.ai
+    - .claude.com
+    - .openai.com
+    - .chatgpt.com
+    - .npmjs.org
+    - .pi.dev
+    - .sentry.io
+    - proxy.golang.org
+    - sum.golang.org
+    - storage.googleapis.com
+  tcp: []
+capabilities:
+  gateway:
+    mode: external
+    endpoint: http://agent-gateway:8080
+  foundationdb:
+    mode: managed
+    image: foundationdb/foundationdb:7.3.68
+    version: '7.3.68'

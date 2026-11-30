@@ -11,8 +11,9 @@
         let
           pkgs = import nixpkgs { inherit system; };
           lib = pkgs.lib;
+          hostPython = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
           tools = with pkgs; [
-            bashInteractive git tmux neovim python3 rsync gnumake docker-client
+            bashInteractive git tmux neovim hostPython rsync gnumake docker-client
             openssh coreutils findutils gnused gnugrep gawk
           ];
           toolPath = lib.makeBinPath tools;
@@ -47,9 +48,11 @@
               version = "0.1.0";
               dontUnpack = true;
               nativeBuildInputs = [ pkgs.makeWrapper ];
-              buildInputs = [ pkgs.bash pkgs.python3 ];
+              buildInputs = [ pkgs.bash hostPython ];
               installPhase = ''
-                mkdir -p "$out/bin/run-shell.d" "$out/lib/host-extras"
+                mkdir -p "$out/bin/run-shell.d" "$out/lib/host-extras" "$out/lib/model-capabilities"
+                ${lib.concatMapStrings (dir: if builtins.pathExists (dir + "/model-capability.json") then "install -m 0644 ${dir}/model-capability.json $out/lib/model-capabilities/${builtins.baseNameOf dir}.json\n" else "") extraDirs}
+                install -m 0644 ${./host/lib/fenced_model.py} "$out/lib/fenced_model.py"
                 ${lib.concatMapStrings (dir: if builtins.pathExists (dir + "/host-profile.json") then "install -m 0644 ${dir}/host-profile.json $out/lib/host-extras/${builtins.baseNameOf dir}.json\n" else "") extraDirs}
                 ${lib.concatMapStrings (dir: if builtins.pathExists (dir + "/host-profile.py") then "install -m 0644 ${dir}/host-profile.py $out/lib/host-extras/${builtins.baseNameOf dir}.py\n" else "") extraDirs}
                 install -m 0644 ${./host/lib/fenced_services.py} "$out/lib/fenced_services.py"
@@ -96,6 +99,7 @@
             agent-status --help >/dev/null
             fenced-doctor --help >/dev/null
             fenced-harness --help >/dev/null
+            fenced-model --help >/dev/null
             ${lib.concatMapStrings (path: "test -f ${launchersPackage}/bin/run-shell.d/${builtins.baseNameOf path}\n") hooks}
             touch "$out"
           '';

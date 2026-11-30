@@ -338,3 +338,11 @@ drift. An interrupted refresh is journaled: retain the candidate files and rerun
 the same command to resume. Inspect startup failures before retrying; do not delete
 receipts. Automatic rollback is not provided. Keep the candidate available until
 refresh completes; after completion, reverting the policy is another explicit refresh.
+
+## Manifest model planning
+
+`model-capability.json` exposes `gateway` as an optional external endpoint with
+an `agentctl` image requirement in the new offline model. See the authoritative
+[host manifest model](../../host/SPEC.md#manifest-and-environment-model-version-1).
+This does not change the legacy profile adapter, deployment or agent usage bundle;
+managed gateway manifests are not yet supported.

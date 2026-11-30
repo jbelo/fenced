@@ -173,3 +173,18 @@ For Fenced development or an interactive sequence of host commands:
 # Pinned host tools are now on PATH. Leave with:
 exit
 ```
+
+## Offline YAML model preview
+
+`fenced model validate --env NAME` and `fenced model plan --manifest /host/NAME.yaml`
+inspect the new manifest model without resource changes. These are additive;
+existing profile commands retain their behavior. See [the schema, protected-path
+requirements and examples](SPEC.md#manifest-and-environment-model-version-1).
+Workspaces from every manifest in `~/.config/fenced/environments` are protected
+automatically. Supply `--agent-writable /absolute/mount` for additional agent mounts. Optional
+`--record` and `--observed` accept protected offline snapshots, not legacy receipts.
+Pool ownership is read independently from `~/.local/state/fenced/pools/<name>.json`
+(or `--pool-directory`); environment records only reference pool names. Exit 2
+means invalid input; exit 3 emits a valid plan requiring conflict/identity resolution.
+Without observations the reported state is unknown. This preview does not migrate
+configuration or implement the new lifecycle commands.
