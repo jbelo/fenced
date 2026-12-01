@@ -74,6 +74,7 @@ class FakeDocker:
         if action == 'wait': return str(raw['State']['ExitCode'])
         if action == 'start':
             raw['State'].update(Status='exited' if '--attach' in args else 'running', Running='--attach' not in args)
+        elif action == 'unpause': raw['State'].update(Status='running',Running=True)
         elif action == 'stop': raw['State'].update(Status='exited',Running=False)
         elif action == 'rm': del self.objects[kind,raw['Name']]
         else: raise AssertionError((kind,action,args))

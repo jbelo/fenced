@@ -162,6 +162,17 @@ class GatewayTests(unittest.TestCase):
             with self.assertRaisesRegex(e.Conflict,'identity mismatch'):instance.start()
         self.assertFalse(json.loads((instance.directory/'runtime.json').read_text())['started'])
 
+    def test_delete_confirms_detach_preserves_provider_and_binding(self):
+        self.configure();self.execute('create');self.execute('start')
+        self.fail='detach';before={k:v['Id'] for k,v in self.docker.objects.items()}
+        with self.assertRaises(o.InspectionError):self.execute('delete')
+        self.assertEqual(before,{k:v['Id'] for k,v in self.docker.objects.items()})
+        self.fail=None;self.execute('delete')
+        self.assertFalse(self.attached)
+        self.assertIn(('container','external-gateway'),self.docker.objects)
+        self.assertTrue((self.instance().directory/'gateway-binding.json').exists())
+        self.execute('delete')
+
     def test_transport_codes_invalid_json_and_bounded_output(self):
         self.configure();adapter=self.instance().adapters['gateway']
         invoke=adapter.__class__.__init__.__globals__['invoke']

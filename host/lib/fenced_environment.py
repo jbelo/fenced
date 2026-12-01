@@ -213,7 +213,7 @@ class Environment:
         require(observed is not None and not conflicts, '; '.join(conflicts) or 'incomplete ownership observation')
         plan = m.plan(self.name, self.manifest, self.record, observed)
         require(not plan['conflicts'], '; '.join(plan['conflicts']))
-        if not permit_pending: require(not self.snapshot['operation'], 'pending create; retry create before proceeding')
+        if not permit_pending: require(not self.snapshot['operation'], 'pending operation; resume its create/delete command before proceeding')
         return observed, sessions, plan
 
     def labels(self, role, creation=None, session=None):
@@ -532,17 +532,105 @@ class Environment:
             if self.session_raw(cid) is not None:
                 raise
 
+    @contextmanager
+    def applied(self):
+        """Teardown follows the protected applied configuration, never desired edits."""
+        desired, context, runtime = self.manifest, self.docker.context, self.runtime
+        try:
+            if self.record:
+                self.manifest = self.record['manifest']
+                self.docker.context = self.manifest['runtime']['context']
+                self.runtime = self.docker.runtime()
+            yield
+        finally:
+            self.manifest, self.docker.context, self.runtime = desired, context, runtime
+
+    def end_operation(self):
+        state.check_path(self.directory / 'operation.json', self.roots)
+        (self.directory / 'operation.json').unlink()
+        parent = os.open(self.directory, os.O_RDONLY)
+        try: os.fsync(parent)
+        finally: os.close(parent)
+        self.snapshot['operation'] = None
+
+    def delete(self, sessions=False):
+        with self.applied():
+            observed, active, plan = self.observation(permit_pending=True)
+            self.require_sessions(active, sessions, 'delete')
+            if not self.record: return {'name': self.name, 'state': 'absent'}
+            journal = self.snapshot['operation']
+            if journal:
+                require(journal['verb'] == 'delete' and journal['target_digest'] == state.manifest_digest(self.manifest),
+                        'different operation pending; resume it before delete')
+            else:
+                present = {(r['kind'], r['name']) for r in observed['resources']}
+                require(all((r['kind'], r['name']) in present for r in self.record['resources']),
+                        'missing recorded resource without deletion intent; recovery assessment required')
+                if all(r['kind'] == 'volume' for r in self.record['resources']) and not active:
+                    return {'name': self.name, 'state': 'retained', 'environment_id': self.record['environment_id']}
+                journal = {'version': 1, 'environment_id': self.record['environment_id'], 'operation_id': str(uuid.uuid4()),
+                           'verb': 'delete', 'target_manifest': self.manifest, 'target_digest': state.manifest_digest(self.manifest),
+                           'phase': 'pending', 'steps': [dict(action='retain' if r['kind'] == 'volume' else 'remove',
+                             role=r['role'], kind=r['kind'], name=r['name'], creation_id=None, prior_id=r['id'],
+                             result_id=None, status='pending') for r in reversed(self.record['resources'])]}
+                self.save('operation', journal)
+            # Journaled absence is legal only for the precise recorded removal target.
+            self.verify_delete(journal)
+            self._stop(sessions, missing_ok={r['name'] for r in journal['steps'] if r['action'] == 'remove'})
+            _, remaining, _ = self.observation(permit_pending=True)
+            for session in remaining:
+                require(not session['active'], 'session remains active; refusing delete')
+                self.remove_session(session['id'])
+            for step in journal['steps']:
+                observed = self.verify_delete(journal)
+                found = next((r for r in observed['resources'] if r['kind'] == step['kind'] and r['name'] == step['name']), None)
+                if step['action'] == 'remove' and found:
+                    require(step['status'] != 'complete', 'removed resource reappeared; recovery required')
+                    # No force: unexpected network endpoints/container state make Docker refuse.
+                    self.docker.call(step['kind'], 'rm', found['id'])
+                    after = self.verify_delete(journal)
+                    require(not any(r['kind'] == step['kind'] and r['name'] == step['name'] for r in after['resources']),
+                            'resource removal not confirmed')
+                step['status'] = 'complete'; self.save('operation', journal)
+            self.verify_delete(journal)
+            self.save('record', {**self.record, 'resources': [r for r in self.record['resources'] if r['kind'] == 'volume']})
+            self.end_operation()
+            return {'name': self.name, 'state': 'retained', 'environment_id': self.record['environment_id']}
+
+    def verify_delete(self, journal):
+        observed, sessions, plan = self.observation(permit_pending=True)
+        actual = {(r['kind'], r['name']): r for r in observed['resources']}
+        steps = {(r['kind'], r['name']): r for r in journal['steps']}
+        for saved in self.record['resources']:
+            key = (saved['kind'], saved['name']); step = steps.get(key)
+            require(step and step['prior_id'] == saved['id'], 'deletion intent does not match recorded identity')
+            if key not in actual:
+                require(step['action'] == 'remove', 'retained data missing; recovery required')
+        for key, step in steps.items():
+            if key in actual:
+                require(actual[key]['id'] == step['prior_id'] and not (step['action'] == 'remove' and step['status'] == 'complete'),
+                        'deletion target identity changed or reappeared')
+        return observed
+
+    def require_sessions(self, sessions, allowed, action):
+        active = [r for r in sessions if r['active']]
+        require(not active or allowed, 'active sessions: ' + ', '.join(r['name'] for r in active) +
+                f'; exit them or run fenced {action} --env {self.name} --sessions (terminates agents/tmux)')
+
     def stop(self, sessions=False):
+        with self.applied(): return self._stop(sessions)
+
+    def _stop(self, sessions=False, missing_ok=()):
         if not self.record:
             self.observation(); return {'name': self.name, 'stopped': True}
         observed, active, plan = self.observation(permit_pending=True)
         active = [r for r in active if r['active']]
-        require(not active or sessions, 'active sessions: ' + ', '.join(r['name'] for r in active) +
-                f'; exit them or run fenced stop --env {self.name} --sessions (terminates agents/tmux)')
+        self.require_sessions(active, sessions, 'stop')
         self.marker(False)
         session_results = []
         for r in active:
             try:
+                if r['status'] == 'paused': self.docker.call('container', 'unpause', r['id'])
                 self.docker.call('container', 'stop', '--time', '30', r['id'])
             except observer.InspectionError:
                 if self.session_raw(r['id']) is not None: raise
@@ -555,11 +643,12 @@ class Environment:
         keys = set(self.record['manifest']['capabilities'])
         if self.snapshot['operation']:
             keys.update(self.snapshot['operation']['target_manifest']['capabilities'])
+        if not any(r['role'] == 'internal' for r in self.record['resources']): keys = set()
         for key in keys:
             require(key in self.adapters, 'missing adapter for capability stop')
             self.adapters[key].detach()
         found = {(r['kind'], r['name']) for r in observed['resources']}
-        missing = [r['name'] for r in self.record['resources'] if (r['kind'], r['name']) not in found]
+        missing = [r['name'] for r in self.record['resources'] if (r['kind'], r['name']) not in found and r['name'] not in missing_ok]
         require(not missing, 'verified survivors stopped; missing recorded resources still require recovery: ' + ', '.join(missing))
         return {'name': self.name, 'stopped': True, 'sessions': session_results}
 

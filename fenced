@@ -22,6 +22,7 @@ Usage: fenced COMMAND [ARGS...]
   model plan|validate    Inspect YAML (plan --live inspects Docker without changes)
   init --env NEW         Generate a manifest (--workspace/--context/--image required)
   create --env NAME      Create manifest resources stopped
+  delete --env NAME [--sessions]  Remove owned services/networks; retain private data
   shell --env NAME       Start if stopped, then enter an agent session (--story PATH)
   host-shell            Enter the pinned host tool shell
   stop --env NAME [--sessions]  Stop manifest services (sessions require explicit opt-in)

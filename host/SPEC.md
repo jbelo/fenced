@@ -1088,3 +1088,16 @@ only while already holding that same lock, so the child does not reacquire it. T
 flag is a trusted host calling convention, not a permission grant or inherited lock
 handle. The provider does not depend on Fenced's operation journal/runtime marker or
 session registry and must not introduce a separate environment lock.
+
+
+### Slice 4 teardown execution
+
+`delete [--sessions]` now verifies complete ownership, refuses active sessions before
+any write unless explicitly selected, journals non-data removal and retained data,
+stops owned services, confirms external release, and removes only recorded containers
+and networks. Teardown uses the last applied manifest/context even if desired policy
+has changed. Retained UUID/private volume IDs remain; base `create` reuses them.
+Interrupted removal resumes only matching prior IDs and journal intent. Missing data,
+foreign replacement, failed inspection, or a different pending operation blocks it.
+No external provider resource is removed. Gateway retained recreation still requires
+explicit re-enrollment for a replacement network under the current helper contract.

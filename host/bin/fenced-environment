@@ -35,7 +35,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     try:
         model.require(not args.gateway_credentials or args.action == 'create', '--gateway-credentials belongs to create')
-        model.require(not args.sessions or args.action == 'stop', '--sessions belongs to stop')
+        model.require(not args.sessions or args.action in ('stop', 'delete'), '--sessions belongs to stop/delete')
         model.require(args.action == 'shell' or not (args.story or args.no_tmux or command), 'session options belong to shell')
         if args.action == 'init':
             result = env.generate(args)
@@ -43,7 +43,7 @@ def main(argv=None):
             model.require(not any((args.workspace, args.writable, args.context, args.image, args.proxy_image,
                                    args.allow, args.without_gateway, args.gateway_endpoint, args.egress)), 'generation options belong to init')
             if args.action in ('meta', 'story', 'launch'): raise env.Conflict('manifest sessions use shell --env NAME [--story PATH]')
-            model.require(args.action not in ('delete', 'configure', 'refresh-service', 'upgrade-agent', 'template'),
+            model.require(args.action not in ('configure', 'refresh-service', 'upgrade-agent', 'template'),
                           'command unavailable for manifest environments; legacy profile commands remain unchanged')
             if not args.env and not args.manifest and not os.environ.get('FENCED_ENV'):
                 config = Path.home() / '.config/fenced'
@@ -63,6 +63,7 @@ def main(argv=None):
                     result = instance.create(args.gateway_credentials)
                 elif args.action == 'start': result = instance.start()
                 elif args.action == 'stop': result = instance.stop(args.sessions)
+                elif args.action == 'delete': result = instance.delete(args.sessions)
                 else:
                     script = shlex.join(command) if command else ('exec bash' if args.no_tmux else None)
                     result = instance.session(args.story, script)
