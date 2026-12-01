@@ -648,7 +648,7 @@ inspect documents belong in state. UUIDs are canonical; digests are SHA-256.
 | Document | Required data |
 | --- | --- |
 | `runtime.json` | `version: 1`, `environment_id`, `daemon_id` (last observed, diagnostic only), `started` (boolean); no generation counter or session registry |
-| `operation.json` (only when create/delete/purge is pending) | `version: 1`, `environment_id`, `operation_id`, `verb` (create/delete/purge), `target_digest`, `target_manifest`, `phase` (pending/failed), ordered `steps`; each step has action, role, kind, name, intended creation UUID or null, prior physical ID or null, resulting physical ID or null, and status (pending/complete) |
+| `operation.json` (only when create/delete/purge is pending) | `version: 1`, `environment_id`, `operation_id`, `verb` (create/delete/purge), `target_digest`, `target_manifest`, `phase` (pending/failed), ordered `steps`, optional `source_manifest` for in-place reconciliation; each step has action, role, kind, name, intended creation UUID or null, prior physical ID or null, resulting physical ID or null, and status (pending/complete) |
 
 Create initializes `started: false`. Start sets it false before attempting service
 startup and true only after all readiness checks succeed. Stop/delete set it false
@@ -919,8 +919,9 @@ separate dependency for the end-to-end slice.
 | External integration and pool scope | Routing/readiness for every supported external capability in the end-to-end slice, preprovisioned pools; request provider agreement for per-environment gateway routing without host bridge | Accepted; agreement request required, not agreement |
 | Runtime reporting | Offline model codes unchanged; lifecycle 0 success, 2 invalid input/selection, 3 conflict/recovery required (including active-session refusal), 4 lock busy, 1 runtime failure; launched session propagates agent exit status | Accepted |
 
-Outstanding integration item: resolve the gateway routing agreement before the
-end-to-end slice relies on it. Acceptance does not authorize live changes,
+The owner accepted the revised gateway provisioning/access interface on 2026-12-01.
+The provider confirmed the access-response schema on 2026-12-01; joint real-helper
+isolation validation is tracked in the task checkpoint. Acceptance does not authorize live changes,
 migration, deployment, cleanup, merging to master or pushing.
 
 ### Read-only foundations interface
@@ -958,18 +959,43 @@ observed ownership, not proof of service readiness or permission to mutate resou
 
 ### Manifest executor (slice 3)
 
-Implemented base path: init/create/start/shell/stop for private storage and none/proxy
-egress. Gateway-enabled manifests fail closed pending the external helper agreement;
-other capability executors, pool consumption/provisioning, delete/purge and manifest
-reconciliation are explicitly unavailable. In-place changes return an actionable
-error instead of silently replacing running resources. Existing profile execution
-and bare init/shell meanings remain unchanged.
+Implemented path: init/create/start/shell/stop for private storage and none/proxy
+egress, plus stopped in-place reconciliation through `create`. Identity-breaking
+edits remain errors. Managed FoundationDB, other capability executors, pools and
+delete/purge remain unavailable. Existing profile execution and bare init/shell
+meanings remain unchanged.
+
+Gateway integration uses the agreed provider-owned provision/access helpers (see
+`extras/agent-gateway/README.md`). Fenced stores only non-secret request/binding
+metadata beside its protected state; external resources never enter its ownership
+record. Ensure runs during create; start inspects/attaches without provisioning or
+restarting the provider, and checks its exact IP/DNS/HTTP readiness from the session
+network. Session launch repeats readiness. Stop detaches only after session consent
+and service shutdown. Missing/incomplete/conflicting helper results close admission.
+The access response schema is confirmed by the provider handoff. Fake-helper tests
+cover admission and failure cases; live integration evidence is tracked in the task
+checkpoint.
+
+Apply edits with `stop [--sessions]`, edit the manifest, `create`, then `start` or
+`shell`. Create refuses reconciliation while the started marker, running services,
+or active sessions remain. Image/tools and writable-grant edits update the applied
+snapshot; egress edits regenerate policy and recreate the stopped proxy so it mounts
+the new policy inode. Proxy/none transitions add/remove only stopped non-data
+resources. Egress edits preserve the internal network, environment UUID and private volume IDs.
+First gateway enrollment of a base environment may recreate its stopped internal
+network/proxy with explicit IPv4 IPAM; environment UUID and data volumes remain.
+Exited ephemeral sessions are removed without force before that network replacement.
+An existing gateway enrollment always retains its exact bound network identity.
+The create journal optionally records `source_manifest` for removal/replacement
+recovery after the old resource leaves the record. Each removal records its prior
+physical ID before effects; name-only replacements and uncertain inspections block.
+The applied manifest advances only after the target resources and extras succeed.
 
 `init --env NEW --workspace PATH --context CONTEXT --image IMAGE` writes a protected
 manifest only, with exclusive publication (no overwrite). Declare each writable
 subtree using `--writable PATH`. Proxy mode additionally requires `--proxy-image`
 and explicit `--allow HOST` entries; empty grants deny all. Use `--without-gateway`
-for the currently executable base path. `--egress none --without-gateway` creates
+to omit gateway enrollment. `--egress none --without-gateway` creates
 an environment with no upstream network. Generated JSON is valid YAML. Generation
 does not allocate Docker resources, environment UUID or executor state.
 
@@ -978,7 +1004,7 @@ resource creation, generates Squid policy and leaves service containers stopped.
 Retry recovers only objects matching the saved creation intent and labels; unrelated
 objects or changed physical IDs block before further resource creation. Start
 initializes only empty private home/cache volumes, probes base tools and the actual
-proxy path, then marks the environment started. No image pulls, credentials, legacy
+proxy path, then marks the environment started. No image pulls, Fenced credential handling, legacy
 Make lifecycle targets or recursive data ownership changes are used.
 
 Session root filesystems and the workspace root are read-only; only declared
@@ -1002,3 +1028,12 @@ Docker inventory inspection is batched per kind. Both offline and live pool regi
 files follow the model's existing protection rule: operator-owned regular files,
 no aliases/hardlinks, no group/world writes and protected ancestry/mount boundaries.
 Executor records/runtime/journals remain strictly mode 0600 in a 0700 directory.
+
+The proxy runs as its image's `proxy` user with a read-only root, all capabilities
+dropped, and tmpfs at `/var/log/squid`, `/var/spool/squid`, and `/run`. Its generated
+policy sets `shutdown_lifetime 1 seconds`; session grace remains 30 seconds. Shell
+and stop may race to remove a completed session: confirmed absence of the exact
+inspected container ID succeeds, while failed inspection alone never means absence.
+For an explicit shell command removed by stop before Docker yields its exit status,
+shell returns 0 (external removal completed); otherwise it propagates the command's
+exit status.

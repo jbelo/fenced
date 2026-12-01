@@ -189,17 +189,25 @@ means invalid input; exit 3 emits a valid plan requiring conflict/identity resol
 Without observations the reported state is unknown. This preview does not migrate
 configuration or implement the new lifecycle commands.
 
-## Manifest base environments
+## Manifest environments
 
 Use existing native agent/proxy images and a local Docker context. Manifest generation
 does not build/pull images or enroll credentials. Store manifests outside all agent
 workspaces at `~/.config/fenced/environments/<name>.yaml`. Use the explicit lifecycle
 shown in [README](../README.md#manifest-environments); `model plan --live` inspects
-resources without changing them. The current base executor requires private storage
-and `--without-gateway`; optional service capabilities fail with explicit diagnostics.
+resources without changing them. The executor requires private storage. Use `--without-gateway` for base environments,
+or `--gateway-endpoint http://agent-gateway:8080` with an image containing `agentctl`
+and the [gateway host helpers](../extras/agent-gateway/README.md#manifest-environment-enrollment).
+Managed FoundationDB and other service capabilities fail with explicit diagnostics.
 Legacy profiles/settings/receipts are preserved and are never silently converted.
 
 `create` leaves supporting containers stopped; `start` or `shell --env NAME` verifies
 readiness. Shell auto-start never creates a missing environment. Stop retains volumes
 and refuses active sessions unless `--sessions` explicitly authorizes termination.
 Pool provisioning, delete/purge and live migration remain later work.
+
+To apply supported manifest edits: stop (explicit `--sessions` if needed), edit,
+create, then start or shell. Egress policy changes recreate the stopped proxy while
+preserving private data and the internal network; new grants take effect on start.
+Runtime, storage ownership, workspace root and capability mode changes require a
+new environment. Create/start never pull missing images automatically.

@@ -48,7 +48,7 @@ class FakeDocker:
             name = args[args.index('--name')+1] if kind == 'container' else args[-1]
             rid = str(uuid.uuid4())
             raw = {'Id': rid, 'Name': name, 'Labels': labels, 'Driver': 'local' if kind == 'volume' else 'bridge', 'Options': {}}
-            if kind == 'network': raw.update(Internal='--internal' in args, EnableIPv6=False)
+            if kind == 'network': raw.update(Internal='--internal' in args, EnableIPv6=False, IPAM={'Config':[{'Subnet':args[args.index('--subnet')+1] if '--subnet' in args else '172.22.0.0/24','Gateway':'172.22.0.1'}]}, Containers={})
             if kind == 'container':
                 network = args[args.index('--network')+1]
                 mounts = []
@@ -56,8 +56,10 @@ class FakeDocker:
                     if a == '--mount':
                         parts = dict(v.split('=',1) if '=' in v else (v,True) for v in args[i+1].split(','))
                         mounts.append({'Source':parts['src'], 'Destination':parts['dst'], 'RW': not parts.get('readonly')})
-                raw.update(Image=next(a for a in args if a.startswith('sha256:')), Config={'Labels':labels},
-                           HostConfig={'Privileged':False}, Mounts=mounts,
+                raw.update(Image=next(a for a in args if a.startswith('sha256:')), Config={'Labels':labels,'User':args[args.index('--user')+1] if '--user' in args else ''},
+                           HostConfig={'Privileged':False,'ReadonlyRootfs':'--read-only' in args,
+                             'CapDrop':['ALL'] if '--cap-drop' in args else [],
+                             'Tmpfs':dict(args[i+1].split(':',1) for i,a in enumerate(args) if a=='--tmpfs')}, Mounts=mounts,
                            State={'Status':'created','Running':False,'ExitCode':0}, NetworkSettings={'Networks':{network:{}}})
             self.objects[kind,name] = raw
             if self.fail_after == labels.get(o.PREFIX+'role'):
@@ -187,6 +189,78 @@ class EnvironmentTests(unittest.TestCase):
         self.execute('create')
         proxy=next(v for (k,n),v in self.docker.objects.items() if k=='container')
         self.assertEqual(proxy['Id'],cid);self.assertEqual(len(proxy['NetworkSettings']['Networks']),2)
+
+    def edit_manifest(self):
+        self.path.write_text(json.dumps(self.manifest))
+
+    def test_reconcile_policy_and_modes_preserves_identity_and_data(self):
+        self.proxy();self.execute('create')
+        record=json.loads((self.instance().directory/'record.json').read_text())
+        stable={r['role']:r['id'] for r in record['resources'] if r['role'] in ('internal','agenthome','gomodcache')}
+        proxy=self.docker.objects['container',m.resource_name('dev','egress')]['Id']
+        self.manifest['egress']['allow']=['new.example'];self.edit_manifest();self.execute('create')
+        self.assertNotEqual(proxy,self.docker.objects['container',m.resource_name('dev','egress')]['Id'])
+        self.assertIn('new.example',(self.instance().directory/'squid.conf').read_text())
+        self.execute('start');self.execute('stop')
+        self.manifest['egress']={'mode':'none'};self.edit_manifest();self.execute('create')
+        self.assertFalse(any(k[0]=='container' for k in self.docker.objects))
+        self.proxy();self.execute('create')
+        final=json.loads((self.instance().directory/'record.json').read_text())
+        self.assertEqual(record['environment_id'],final['environment_id'])
+        self.assertEqual(stable,{r['role']:r['id'] for r in final['resources'] if r['role'] in stable})
+
+    def test_reconcile_requires_stop_and_rejects_identity_change(self):
+        self.execute('create');self.execute('start')
+        self.manifest['workspace']['writable']=[];self.edit_manifest();before=len(self.docker.calls)
+        with self.assertRaisesRegex(e.Conflict,'stop'):self.execute('create')
+        self.assertEqual(before,len(self.docker.calls));self.execute('stop');self.execute('create')
+        self.manifest['runtime']['context']='different';self.edit_manifest();before=len(self.docker.calls)
+        with self.assertRaisesRegex(e.Conflict,'identity-breaking'):self.execute('create')
+        self.assertEqual(before,len(self.docker.calls))
+
+    def test_reconcile_resumes_after_remove_and_after_new_proxy(self):
+        self.proxy();self.execute('create')
+        self.manifest['egress']['allow']=['new.example'];self.edit_manifest()
+        original=self.docker.call
+        def interrupted(kind,action,*args,**kw):
+            value=original(kind,action,*args,**kw)
+            if action=='rm':raise o.InspectionError('crash after removal')
+            return value
+        with patch.object(self.docker,'call',side_effect=interrupted):
+            with self.assertRaises(o.InspectionError):self.execute('create')
+        self.docker.fail_after='egress'
+        with self.assertRaises(o.InspectionError):self.execute('create')
+        cid=self.docker.objects['container',m.resource_name('dev','egress')]['Id']
+        self.execute('create')
+        self.assertEqual(cid,self.docker.objects['container',m.resource_name('dev','egress')]['Id'])
+        self.assertFalse((self.instance().directory/'operation.json').exists())
+
+    def test_pending_reconciliation_refuses_new_active_service(self):
+        self.proxy();self.execute('create')
+        self.manifest['egress']['allow']=['new.example'];self.edit_manifest()
+        self.docker.fail_after='egress'
+        with self.assertRaises(o.InspectionError):self.execute('create')
+        raw=self.docker.objects['container',m.resource_name('dev','egress')]
+        raw['State'].update(Status='running',Running=True)
+        before=len(self.docker.calls)
+        with self.assertRaisesRegex(e.Conflict,'stop services'):self.execute('create')
+        self.assertEqual(before,len(self.docker.calls))
+
+    def test_reconcile_foreign_replacement_is_never_removed(self):
+        self.proxy();self.execute('create')
+        self.manifest['egress']={'mode':'none'};self.edit_manifest()
+        original=self.docker.call
+        def interrupted(kind,action,*args,**kw):
+            value=original(kind,action,*args,**kw)
+            if action=='rm':raise o.InspectionError('crash after removal')
+            return value
+        with patch.object(self.docker,'call',side_effect=interrupted):
+            with self.assertRaises(o.InspectionError):self.execute('create')
+        name=m.resource_name('dev','egress')
+        self.docker.objects['container',name]={'Id':'foreign','Name':name,'Config':{'Labels':{}},'State':{'Status':'created'}}
+        before=len(self.docker.calls)
+        with self.assertRaises(e.Conflict):self.execute('create')
+        self.assertEqual(before,len(self.docker.calls))
 
     def test_stop_sessions_tolerates_shell_removal_but_not_inspection_failure(self):
         self.proxy();self.execute('create');session=self.execute('session',command='sleep 40')

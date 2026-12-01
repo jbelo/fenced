@@ -21,6 +21,7 @@ def main(argv=None):
     p.add_argument('action', choices=['init', 'create', 'start', 'stop', 'shell', 'plan', 'validate',
                                      'delete', 'meta', 'story', 'launch', 'configure', 'refresh-service', 'upgrade-agent', 'template'])
     choice = p.add_mutually_exclusive_group(); choice.add_argument('--env'); choice.add_argument('--manifest')
+    p.add_argument('--gateway-credentials', choices=['shared', 'dedicated'])
     p.add_argument('--sessions', action='store_true')
     p.add_argument('--story'); p.add_argument('--no-tmux', action='store_true')
     p.add_argument('--workspace'); p.add_argument('--writable', action='append')
@@ -33,6 +34,7 @@ def main(argv=None):
         i = argv.index('--'); command = argv[i+1:]; argv = argv[:i]
     args = p.parse_args(argv)
     try:
+        model.require(not args.gateway_credentials or args.action == 'create', '--gateway-credentials belongs to create')
         model.require(not args.sessions or args.action == 'stop', '--sessions belongs to stop')
         model.require(args.action == 'shell' or not (args.story or args.no_tmux or command), 'session options belong to shell')
         if args.action == 'init':
@@ -56,7 +58,9 @@ def main(argv=None):
                 model.require(args.env or args.manifest, 'manifest shell requires explicit --env or --manifest')
             instance = env.Environment(filename)
             with instance.locked(creating=args.action == 'create'):
-                if args.action == 'create': result = instance.create()
+                if args.action == 'create':
+                    model.require(not args.gateway_credentials or 'gateway' in instance.manifest['capabilities'], '--gateway-credentials requires gateway capability')
+                    result = instance.create(args.gateway_credentials)
                 elif args.action == 'start': result = instance.start()
                 elif args.action == 'stop': result = instance.stop(args.sessions)
                 else:

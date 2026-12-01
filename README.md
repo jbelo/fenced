@@ -166,7 +166,7 @@ workspace setup. Each extra documents its configuration and prerequisites.
 ## Manifest environments
 
 The manifest declares desired setup, the environment owns reusable resources, and
-a session runs an agent inside it. The base manifest lifecycle is available alongside
+a session runs an agent inside it. The manifest lifecycle is available alongside
 legacy profiles. For example (use existing native images and a protected manifest):
 
 ```sh
@@ -181,6 +181,9 @@ fenced stop --env dev --sessions  # explicitly terminate sessions, keep data
 
 Bare `fenced init` still initializes legacy profiles; bare `fenced shell` and
 `fenced host-shell` open host tools. Explicit manifest selection prevents accidental
-reinterpretation. Gateway/capability executors, pools, deletion and migration are
-not enabled in this slice. See [the host contract](host/SPEC.md#manifest-executor-slice-3)
+reinterpretation. Apply in-place edits with stop → edit → create → start; identity
+changes require a new environment. The gateway adapter uses provider-owned host
+helpers; see [gateway enrollment](extras/agent-gateway/README.md#manifest-environment-enrollment)
+for prerequisites and current validation limits. Managed FoundationDB, pools,
+deletion and migration are not enabled in this slice. See [the host contract](host/SPEC.md#manifest-executor-slice-3)
 for supported behavior and [installation](host/INSTALL.md) for prerequisites.

@@ -49,3 +49,10 @@ outside the agent. Readiness does not establish provider authentication.
 Story setup sessions expose `FENCED_HOST_WORKSPACE` and, for profile launches,
 `FENCED_HOST_CHECKOUT` as host-path metadata for exact host handoff commands.
 These paths do not grant host access; follow the installed story setup skill.
+
+For manifest environments, `http://agent-gateway:8080` is environment-local. The
+operator supplies the instance and endpoint configuration; a default address does
+not imply availability. Gateway DNS and `/readyz` must succeed directly (the host
+supplies `NO_PROXY`/`no_proxy` for `agent-gateway`). Report unavailable services or
+missing client configuration to the developer; do not repair networking or obtain
+provider credentials.

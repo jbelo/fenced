@@ -346,3 +346,59 @@ an `agentctl` image requirement in the new offline model. See the authoritative
 [host manifest model](../../host/SPEC.md#manifest-and-environment-model-version-1).
 This does not change the legacy profile adapter, deployment or agent usage bundle;
 managed gateway manifests are not yet supported.
+
+## Manifest environment enrollment
+
+Manifest environments use a separate gateway instance per environment through
+provider-owned executables `~/.local/libexec/agent-gateway-provision` and
+`~/.local/libexec/agent-gateway-access`. Install these and protected gateway operator
+configuration separately. Declare the external gateway endpoint
+`http://agent-gateway:8080`, proxy egress, and an image with `agentctl`. This adapter
+does not attach the legacy gateway or reuse its service container.
+
+`fenced create --env NAME` calls `ensure` after creating the internal network. The
+provider may start the newly provisioned gateway; Fenced-owned services stay stopped.
+Shared staged tokens are the default, copied by the provider into each instance's
+private credential volume. `--gateway-credentials dedicated` opts into separately
+staged credentials. Shared tokens couple revocation and provider quotas; explicit
+provider rotation must stage/restart every consumer before revocation. No tokens
+enter the manifest, Fenced state or helper arguments. Missing tokens are prompted
+by the provider through the controlling terminal; Fenced does not capture input.
+On repeat create an omitted choice uses the existing enrollment; a conflicting
+explicit choice fails. No automatic image pulls or provider repair occur.
+
+Gateway-enabled internal networks use an explicit free /24 in `10.245.0.0/16`,
+checked against all Docker network subnets; exhaustion fails rather than overlapping.
+Docker requires explicit IPAM for the gateway fixed address. First enrollment of a
+stopped base environment recreates its internal network/proxy under the create
+journal, retaining environment UUID and private data volumes. Re-enabling a retained
+binding keeps its original physical network; it never silently re-enrolls.
+
+The protected `gateway-request.json` persists the environment UUID, internal network
+physical ID and selected IPv4 before provisioning. `gateway-binding.json` persists
+the non-secret enrollment receipt except credential selection, which remains in
+provider enrollment. It has version 1, environment/enrollment/instance IDs, container
+and internal/outbound network IDs, address and endpoint. Both use 0600 under the
+0700 environment state directory. External resources are never recorded as Fenced
+owned. A replacement network or instance requires explicit re-enrollment.
+
+Start inspects the binding, refuses maintenance/unavailability, attaches the enrolled
+pair, checks labels and exact network memberships, then probes DNS and `/readyz`
+directly from the actual session network before admission. Every session repeats
+these checks. No host bridge is used. Stop first resolves active-session consent,
+stops supporting services, then detaches the gateway. It retains the binding and
+all provider resources. Removing the capability while stopped also detaches and
+retains that binding; it does not retire the instance. Failures leave admission
+closed with state available for retry/inspection.
+
+The adapter uses the agreed ensure arguments and bounded JSON stdout (64 KiB),
+absolute executable paths, inherited diagnostics and no shell. Helper busy maps to
+exit 4, identity/configuration conflict to 3, missing prerequisite to 2, runtime or
+inspection failure to 1. Fenced holds the environment directory lock while invoking
+helpers with `--invoked-by-fenced`; helpers take their instance lock. Manual provider
+invocations take environment then instance lock.
+
+Validation: fake-helper lifecycle, receipt identity, retry, busy, maintenance,
+readiness and detach failures. The access JSON shape matches the delivered provider helpers. Live consumer and
+two-environment isolation evidence is tracked in the story checkpoint.
+This does not claim live provider or credential verification.

@@ -121,3 +121,10 @@ CLI-local errors have null request_id; this does not prove the gateway never saw
 the attempt. Do not include raw provider content, search text or secrets in error
 reports. Successful data already received remains valid as an observation when a
 later page fails; never present partial results as complete.
+
+In a manifest environment the same endpoint is local to that environment's gateway
+instance; do not assume the legacy deployment's provider targets or availability.
+Use the supplied client configuration. Direct DNS and `/readyz` are checked before
+session admission; report later unavailability to the developer. `NO_PROXY` and
+`no_proxy` include `agent-gateway`; do not route provider traffic through a different
+endpoint or obtain credentials.

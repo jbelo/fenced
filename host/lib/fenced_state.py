@@ -128,8 +128,8 @@ def environment_lock(directory, writable=()):
         os.close(fd)
 
 
-def _version(value, required):
-    model.fields(value, ('version', *required))
+def _version(value, required, optional=()):
+    model.fields(value, ('version', *required), optional)
     model.require(type(value['version']) is int and value['version'] == 1, 'unsupported executor metadata version')
 
 
@@ -165,7 +165,7 @@ def load(directory, filename, manifest, writable):
         model.string(runtime['daemon_id'])
         model.require(type(runtime['started']) is bool, 'started must be boolean')
     if operation is not None:
-        _version(operation, ('environment_id', 'operation_id', 'verb', 'target_digest', 'target_manifest', 'phase', 'steps'))
+        _version(operation, ('environment_id', 'operation_id', 'verb', 'target_digest', 'target_manifest', 'phase', 'steps'), ('source_manifest',))
         model.identifier(operation['environment_id'])
         model.identifier(operation['operation_id'])
         model.require(operation['verb'] in ('create', 'delete', 'purge') and
@@ -179,6 +179,14 @@ def load(directory, filename, manifest, writable):
         candidates = {(r['kind'], r['name'], r['role']) for r in
                       [*model.desired(filename.stem, operation['target_manifest']), *record['resources']]
                       if r['owner'] == 'environment'}
+        if 'source_manifest' in operation:
+            source = model.normalize(operation['source_manifest'], filename, snapshot=True)
+            roots.append(source['workspace']['root'])
+            model.require(operation['verb'] == 'create' and not any(
+                c['class'] == 'new-environment-required' for c in model.changes(source, operation['target_manifest'])),
+                'reconciliation journal cannot change environment identity')
+            candidates.update((r['kind'], r['name'], r['role']) for r in model.desired(filename.stem, source)
+                              if r['owner'] == 'environment')
         seen = set()
         for step in operation['steps']:
             model.fields(step, ('action', 'role', 'kind', 'name', 'creation_id', 'prior_id', 'result_id', 'status'))

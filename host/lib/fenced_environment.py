@@ -1,6 +1,7 @@
 """Manifest lifecycle executor. Legacy profile execution remains in fenced-harness."""
 from contextlib import contextmanager
 import json
+import importlib.util
 import os
 from pathlib import Path
 import platform
@@ -101,7 +102,7 @@ def squid_policy(manifest):
     m.require(egress['mode'] == 'proxy', 'proxy policy requires proxy mode')
     lines = ['http_port 3128', 'shutdown_lifetime 1 seconds', 'cache_effective_user proxy', 'acl web_ports port 80 443',
              'acl CONNECT method CONNECT', 'cache deny all', 'access_log stdio:/var/log/squid/access.log',
-             'cache_log stdio:/var/log/squid/cache.log', 'pid_filename /run/squid/squid.pid', 'coredump_dir /tmp',
+             'cache_log stdio:/var/log/squid/cache.log', 'pid_filename /run/squid.pid', 'coredump_dir /tmp',
              'via off', 'forwarded_for delete']
     if egress['allow']:
         lines += ['acl permitted dstdomain ' + ' '.join(egress['allow']), 'http_access allow permitted web_ports']
@@ -135,6 +136,22 @@ class Docker(observer.Docker):
         return value['Id']
 
 
+def capability_adapters(environment):
+    """Extra code is packaged beside its descriptor, never loaded from operator data."""
+    base = Path(__file__).resolve().parent
+    installed = base / 'model-capabilities'
+    descriptors = installed.glob('*.json') if installed.is_dir() else (base.parent.parent / 'extras').glob('*/model-capability.json')
+    result = {}
+    for descriptor in descriptors:
+        source = descriptor.with_suffix('.py') if installed.is_dir() else descriptor.parent / 'lifecycle.py'
+        if not source.is_file(): continue
+        key = json.loads(descriptor.read_text())['id']
+        spec = importlib.util.spec_from_file_location('fenced_extra_' + key, source)
+        module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        result[key] = module.Adapter(environment)
+    return result
+
+
 class Environment:
     def __init__(self, filename, docker=None):
         self.filename = Path(filename)
@@ -146,6 +163,7 @@ class Environment:
         self.snapshot = None
         self.runtime = None
         self.images = {}
+        self.adapters = capability_adapters(self)
 
     @contextmanager
     def locked(self, creating=False):
@@ -176,8 +194,9 @@ class Environment:
     def supported(self):
         require(all(v == 'private' for v in self.manifest['storage'].values()),
                 'shared pools are not executable in this slice; use private storage')
-        require(not self.manifest['capabilities'],
-                'capability execution unavailable: gateway helper agreement pending; other capabilities require their lifecycle adapter')
+        for key in self.manifest['capabilities']:
+            require(key in self.adapters, 'capability execution unavailable: ' + key + ' requires its lifecycle adapter')
+            self.adapters[key].preflight()
 
     def preflight(self):
         self.supported()
@@ -232,23 +251,26 @@ class Environment:
                     hc = raw['HostConfig']
                     require(raw['Image'] == self.images['egress'] and not hc['Privileged'] and
                             not hc.get('PortBindings') and not hc.get('Binds') and not hc.get('Devices') and
-                            not hc.get('CapAdd') and not hc.get('ExtraHosts'), 'proxy container configuration changed')
+                            not hc.get('CapAdd') and not hc.get('ExtraHosts') and hc.get('ReadonlyRootfs') and
+                            hc.get('CapDrop') == ['ALL'] and raw['Config'].get('User') == 'proxy' and
+                            hc.get('Tmpfs') == {p: 'rw,mode=1777' for p in ('/var/log/squid', '/var/spool/squid', '/run')},
+                            'proxy container configuration changed')
                     require(set(raw['NetworkSettings']['Networks']) == {self.resource('internal')['name'], self.resource('upstream')['name']},
                             'proxy network attachments changed')
-                    mounts = raw['Mounts']
+                    mounts = [v for v in raw['Mounts'] if v.get('Type') != 'tmpfs']
                     require(len(mounts) == 1 and mounts[0]['Source'] == str(self.directory / 'squid.conf') and
                             mounts[0]['Destination'] == '/etc/squid/squid.conf' and not mounts[0]['RW'], 'proxy policy mount changed')
         if self.manifest['egress']['mode'] == 'proxy':
             path = self.directory / 'squid.conf'; state.check_path(path, self.roots)
             require(path.read_text() == squid_policy(self.manifest), 'generated proxy policy changed; refusing startup')
 
-    def create(self):
+    def create(self, credentials=None):
         self.preflight()
         raw = self.docker.scan()
         desired = m.desired(self.name, self.manifest)
         if self.record:
-            require(self.record['manifest'] == self.manifest,
-                    'manifest changes require stopped reconciliation, not implemented yet; use a new environment')
+            require(not any(c['class'] == 'new-environment-required' for c in m.changes(self.record['manifest'], self.manifest)),
+                    'identity-breaking manifest change; create a new environment')
         else:
             # Check all name collisions before allocating identity.
             targets = {(r['kind'], r['name']) for r in desired}
@@ -260,26 +282,86 @@ class Environment:
         if journal:
             require(journal['verb'] == 'create' and journal['target_digest'] == state.manifest_digest(self.manifest), 'different operation pending')
         else:
-            self.observation()
+            observed, sessions, plan = self.observation()
+            changed = self.record['manifest'] != self.manifest
+            if changed:
+                require(not any(r['active'] for r in sessions) and
+                        not any(r['kind'] == 'container' and r['status'] == 'running' for r in observed['resources']) and
+                        not (self.snapshot['runtime'] or {}).get('started'),
+                        'stop the environment and active sessions before reconciling manifest edits')
             present = {(r['kind'], r['name']) for r in raw}
             for saved in self.record['resources']:
                 require((saved['kind'], saved['name']) in present, 'recorded resource missing; explicit recovery required')
             saved_roles = {r['role'] for r in self.record['resources']}
-            if saved_roles == {r['role'] for r in desired}:
+            if not changed and saved_roles == {r['role'] for r in desired}:
                 self.check_config()
+                for key in self.manifest['capabilities']: self.adapters[key].ensure(credentials)
                 return {'name': self.name, 'created': False}
+            removals = []
+            target_roles = {r['role'] for r in desired}
+            egress_changed = self.record['manifest']['egress'] != self.manifest['egress']
+            replace_roles = set().union(*(self.adapters[key].replacement_roles() for key in self.manifest['capabilities']))
+            for r in reversed(self.record['resources']):
+                if r['role'] not in target_roles or r['role'] in replace_roles or (r['role'] == 'egress' and egress_changed):
+                    require(r['kind'] != 'volume', 'reconciliation never deletes persistent data')
+                    removals.append(dict(action='remove', role=r['role'], kind=r['kind'], name=r['name'],
+                                         creation_id=None, prior_id=r['id'], result_id=None, status='pending'))
+            removed_roles = {r['role'] for r in removals}
             journal = {'version': 1, 'environment_id': self.record['environment_id'], 'operation_id': str(uuid.uuid4()),
                        'verb': 'create', 'target_manifest': self.manifest, 'target_digest': state.manifest_digest(self.manifest),
-                       'phase': 'pending', 'steps': [dict(action='create', role=r['role'], kind=r['kind'], name=r['name'],
-                         creation_id=str(uuid.uuid4()), prior_id=None, result_id=None, status='pending') for r in desired if r['role'] not in saved_roles]}
+                       'source_manifest': self.record['manifest'],
+                       'phase': 'pending', 'steps': removals + [dict(action='create', role=r['role'], kind=r['kind'], name=r['name'],
+                         creation_id=str(uuid.uuid4()), prior_id=None, result_id=None, status='pending') for r in desired
+                         if r['role'] not in saved_roles or r['role'] in removed_roles]}
             self.save('operation', journal)
+        if journal.get('source_manifest', self.manifest) != self.manifest:
+            # Recheck on retries too: a pending journal never authorizes replacing
+            # resources beneath a session or service started outside this executor.
+            inventory = self.docker.scan()
+            require(not (self.snapshot['runtime'] or {}).get('started') and not any(
+                r['kind'] == 'container' and r['labels'].get(observer.PREFIX + 'environment-id') == self.record['environment_id'] and
+                (r['status'] not in ('created', 'exited', 'dead') or (r['labels'].get(observer.PREFIX + 'role') == 'session' and r['status'] not in ('exited', 'dead')))
+                for r in inventory), 'stop services and sessions before resuming reconciliation')
+        self.guard_create(self.docker.scan(), desired, journal)
+        for key in set(journal.get('source_manifest', self.manifest)['capabilities']) - set(self.manifest['capabilities']):
+            require(key in self.adapters, 'missing adapter for capability removal')
+            self.adapters[key].detach()
+        if any(step['action'] == 'remove' and step['role'] == 'internal' for step in journal['steps']):
+            # Exited ephemeral sessions may retain a network endpoint. Never force
+            # removal: a concurrently restarted container makes Docker refuse it.
+            for obj in self.docker.scan():
+                if obj['kind'] == 'container' and obj['labels'].get(observer.PREFIX + 'environment-id') == self.record['environment_id'] and obj['labels'].get(observer.PREFIX + 'role') == 'session':
+                    sid = obj['labels'].get(observer.PREFIX + 'session-id')
+                    require(sid and obj['name'] == m.resource_name(self.name, 'session', sid) and obj['status'] in ('exited', 'dead'),
+                            'active or invalid session prevents internal network reconciliation')
+                    self.remove_session(obj['docker_id'])
+        # Removal intent precedes effects; absence is accepted only for an exact prior ID.
+        for step in journal['steps']:
+            if step['action'] != 'remove': continue
+            raw = self.docker.scan()
+            self.guard_create(raw, desired, journal)
+            existing = next((r for r in raw if (r['kind'], r['name']) == (step['kind'], step['name'])), None)
+            if existing and existing['docker_id'] == step['prior_id']:
+                require(step['status'] == 'pending', 'completed removal reappeared')
+                require(existing['status'] != 'running', 'stop services before reconciliation')
+                self.docker.call(step['kind'], 'rm', step['prior_id'])
+            # Persist completion before dropping the obsolete physical ID from the record.
+            step['status'] = 'complete'; self.save('operation', journal)
+            resources = [r for r in self.record['resources'] if not (r['kind'] == step['kind'] and r['id'] == step['prior_id'])]
+            self.save('record', {**self.record, 'resources': resources})
         if self.manifest['egress']['mode'] == 'proxy':
             policy = self.directory / 'squid.conf'
             if policy.exists():
-                state.check_path(policy, self.roots); require(policy.read_text() == squid_policy(self.manifest), 'proxy policy mismatch')
-            else: atomic(policy, squid_policy(self.manifest))
+                state.check_path(policy, self.roots)
+                allowed = {squid_policy(self.manifest)}
+                source = journal.get('source_manifest', self.manifest)
+                if source['egress']['mode'] == 'proxy': allowed.add(squid_policy(source))
+                require(source['egress']['mode'] == 'none' or policy.read_text() in allowed, 'proxy policy mismatch')
+            if not policy.exists() or policy.read_text() != squid_policy(self.manifest):
+                atomic(policy, squid_policy(self.manifest))
         # Reconcile only exact journaled creations; unexpected labelled objects still block.
         for step in journal['steps']:
+            if step['action'] != 'create': continue
             resource = next(r for r in desired if r['role'] == step['role'])
             raw = self.docker.scan()
             self.guard_create(raw, desired, journal)
@@ -311,6 +393,8 @@ class Environment:
             step['status'] = 'complete'; self.save('operation', journal)
         self.observation(permit_pending=True)
         self.check_config()
+        for key in self.manifest['capabilities']: self.adapters[key].ensure(credentials)
+        self.save('record', {**self.record, 'manifest': self.manifest})
         (self.directory / 'operation.json').unlink()
         parent_fd = os.open(self.directory, os.O_RDONLY)
         try: os.fsync(parent_fd)
@@ -322,9 +406,20 @@ class Environment:
         """Reject every unrelated/conflicting object before resuming any side effect."""
         targets = {(r['kind'], r['name']): r for r in desired}
         recorded = {(r['kind'], r['name']): r for r in self.record['resources']}
-        steps = {(r['kind'], r['name']): r for r in journal['steps']}
+        steps = {(r['kind'], r['name']): r for r in journal['steps'] if r['action'] == 'create'}
+        removals = {(r['kind'], r['name']): r for r in journal['steps'] if r['action'] == 'remove'}
         actual = {(r['kind'], r['name']): r for r in raw}
         for key, saved in recorded.items():
+            if key in removals and saved['id'] == removals[key]['prior_id']:
+                obj = actual.get(key)
+                if obj is None: continue
+                if obj['docker_id'] != saved['id']:
+                    require(removals[key]['status'] == 'complete' and key in steps and
+                            obj['labels'].get(observer.PREFIX + 'creation-id') == steps[key]['creation_id'] and
+                            obj['labels'].get(observer.PREFIX + 'environment-id') == self.record['environment_id'] and
+                            obj['labels'].get(observer.PREFIX + 'role') == steps[key]['role'],
+                            'replacement at journal removal target')
+                    continue
             require(key in actual, 'recorded resource disappeared; explicit recovery required')
             obj = actual[key]; labels = obj['labels']
             rid = labels.get(observer.PREFIX + 'volume-id') if saved['kind'] == 'volume' else obj['docker_id']
@@ -333,8 +428,12 @@ class Environment:
         for key, obj in actual.items():
             labels = obj['labels']
             owned = labels.get(observer.PREFIX + 'environment-id') == self.record['environment_id']
-            if key not in targets and not owned: continue
-            if key in recorded: continue
+            if key not in targets and key not in removals and not owned: continue
+            if key in recorded:
+                # Record validation above includes removal/replacement recovery.
+                continue
+            if key in removals and obj['docker_id'] == removals[key]['prior_id']:
+                raise Conflict('removed resource reappeared outside the record')
             if key in steps:
                 step = steps[key]
                 require(owned and labels.get(observer.PREFIX + 'role') == step['role'] and
@@ -350,11 +449,15 @@ class Environment:
         kind, role, name = resource['kind'], resource['role'], resource['name']
         labels = self.labels(role, creation=creation)
         if kind == 'network':
-            self.docker.call('network', 'create', '--driver', 'bridge', *(['--internal'] if role == 'internal' else []), *labels, name)
+            options = [v for key in self.manifest['capabilities'] for v in self.adapters[key].network_options(role)]
+            self.docker.call('network', 'create', '--driver', 'bridge', *(['--internal'] if role == 'internal' else []), *options, *labels, name)
         elif kind == 'volume': self.docker.call('volume', 'create', *labels, name)
         else:
             self.docker.call('container', 'create', '--name', name, *labels,
                              '--network', self.resource('upstream')['name'], '--security-opt', 'no-new-privileges',
+                             '--read-only', '--user', 'proxy', '--cap-drop', 'ALL',
+                             '--tmpfs', '/var/log/squid:rw,mode=1777', '--tmpfs', '/var/spool/squid:rw,mode=1777',
+                             '--tmpfs', '/run:rw,mode=1777',
                              '--mount', f'type=bind,src={self.directory / "squid.conf"},dst=/etc/squid/squid.conf,readonly',
                              self.images['egress'])
 
@@ -378,6 +481,7 @@ class Environment:
 
     def ready(self):
         self.check_config()
+        for key in self.manifest['capabilities']: self.adapters[key].ready()
         if self.manifest['egress']['mode'] == 'proxy':
             proxy = self.resource('egress')
             raw = self.docker.inspect('container', [proxy['name']])[0]
@@ -395,6 +499,7 @@ class Environment:
         expected = {(r['kind'], r['name']) for r in m.desired(self.name, self.manifest)}
         require(expected <= {(r['kind'], r['name']) for r in observed['resources']}, 'environment incomplete or retained; run create/recovery first')
         self.check_config()
+        for key in self.manifest['capabilities']: self.adapters[key].attach()
         # Initialize only empty newly created private volumes; never recursively chown data.
         token = self.record['environment_id']
         script = 'set -eu; ' + '; '.join(
@@ -447,6 +552,12 @@ class Environment:
             if raw is not None: self.remove_session(r['id'])
         for r in reversed(observed['resources']):
             if r['kind'] == 'container' and r['status'] == 'running': self.docker.call('container', 'stop', '--time', '30', r['id'])
+        keys = set(self.record['manifest']['capabilities'])
+        if self.snapshot['operation']:
+            keys.update(self.snapshot['operation']['target_manifest']['capabilities'])
+        for key in keys:
+            require(key in self.adapters, 'missing adapter for capability stop')
+            self.adapters[key].detach()
         found = {(r['kind'], r['name']) for r in observed['resources']}
         missing = [r['name'] for r in self.record['resources'] if (r['kind'], r['name']) not in found]
         require(not missing, 'verified survivors stopped; missing recorded resources still require recovery: ' + ', '.join(missing))
@@ -473,7 +584,7 @@ class Environment:
             self.start()
         else:
             try: self.ready()
-            except (Conflict, observer.InspectionError):
+            except (Conflict, observer.InspectionError, state.Busy, m.Error, OSError, ValueError):
                 self.marker(False)
                 raise
         uid = str(uuid.uuid4()); name = m.resource_name(self.name, 'session', uid)
@@ -491,6 +602,8 @@ class Environment:
             for key in ('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy'):
                 args += ['--env', key + '=http://fenced-proxy:3128']
             args += ['--env', 'NO_PROXY=localhost,127.0.0.1', '--env', 'NODE_USE_ENV_PROXY=1']
+        for key in self.manifest['capabilities']:
+            for variable in self.adapters[key].session_environment(): args += ['--env', variable]
         script = command or 'export PATH="$HOME/.local/bin:$PATH"; if command -v tmux >/dev/null; then tmux new-session -A -s agent; fi; exec bash'
         identity = r'''export PATH="$HOME/.local/bin:$PATH";
 if ! getent passwd "$(id -u)" >/dev/null && [ -r /usr/local/lib/libnss_wrapper.so ]; then
