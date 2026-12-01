@@ -168,11 +168,12 @@ class Environment:
         self.adapters = capability_adapters(self)
 
     @contextmanager
-    def locked(self, creating=False):
+    def locked(self, creating=False, teardown=False):
         if creating: private_directory(self.directory, self.roots)
         with state.environment_lock(self.directory, self.roots):
             self.reload()
-            names = pools.references(self.manifest)
+            selected = self.record['manifest'] if teardown and self.record else self.manifest
+            names = pools.references(selected) if not teardown or self.record else set()
             if self.record: names.update(self.record.get('pools', []))
             if self.snapshot['operation']: names.update(pools.references(self.snapshot['operation']['target_manifest']))
             with pools.locks(names, self.roots):

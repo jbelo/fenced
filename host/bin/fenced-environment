@@ -59,7 +59,7 @@ def main(argv=None):
             if args.action == 'shell':
                 model.require(args.env or args.manifest, 'manifest shell requires explicit --env or --manifest')
             instance = env.Environment(filename)
-            with instance.locked(creating=args.action == 'create'):
+            with instance.locked(creating=args.action == 'create', teardown=args.action in ('stop', 'delete')):
                 if args.action == 'create':
                     model.require(not args.gateway_credentials or 'gateway' in instance.manifest['capabilities'], '--gateway-credentials requires gateway capability')
                     result = instance.create(args.gateway_credentials)

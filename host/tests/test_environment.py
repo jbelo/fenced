@@ -95,7 +95,7 @@ class EnvironmentTests(unittest.TestCase):
     def instance(self):return e.Environment(self.path,self.docker)
     def execute(self,action,**kw):
         instance=self.instance()
-        with instance.locked(creating=action=='create'): return getattr(instance,action)(**kw)
+        with instance.locked(creating=action=='create',teardown=action in ('stop','delete')): return getattr(instance,action)(**kw)
     def proxy(self):
         self.manifest['egress']={'mode':'proxy','image':'proxy:test','allow':['example.com','.example.org'],'tcp':[{'host':'specific.example','port':8443}]}
         self.path.write_text(json.dumps(self.manifest))

@@ -59,6 +59,12 @@ class PoolTests(unittest.TestCase):
             with self.assertRaises(o.InspectionError):self.pool('remove')
         self.pool('remove');self.assertEqual(self.docker.objects,{})
 
+    def test_teardown_ignores_unapplied_pool_reference(self):
+        self.execute('create')
+        self.share()  # No such pool exists; this edit was never applied.
+        self.execute('stop'); self.execute('delete',purge=True)
+        self.assertEqual(self.docker.objects,{})
+
     def test_completed_creation_loss_is_not_silently_recreated(self):
         self.docker.fail_after='pool-gomodcache'
         with self.assertRaises(o.InspectionError):self.pool()
