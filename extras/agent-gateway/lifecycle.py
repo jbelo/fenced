@@ -64,6 +64,9 @@ class Adapter:
         self.request_path = environment.directory / 'gateway-request.json'
 
     def preflight(self):
+        if self.env.record and not any(r['role'] == 'internal' for r in self.env.record['resources']):
+            previous = state.read_json(self.path, self.env.roots) or state.read_json(self.request_path, self.env.roots)
+            require(previous is None, 'retained gateway enrollment pins the removed network; explicit gateway re-enrollment required before create (interface agreement pending)')
         require(self.env.manifest['capabilities']['gateway']['endpoint'] == ENDPOINT,
                 'manifest gateway endpoint must be http://agent-gateway:8080')
         for name in ('agent-gateway-provision', 'agent-gateway-access'):

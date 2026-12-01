@@ -173,6 +173,15 @@ class GatewayTests(unittest.TestCase):
         self.assertTrue((self.instance().directory/'gateway-binding.json').exists())
         self.execute('delete')
 
+    def test_retained_gateway_recreate_refuses_before_mutation(self):
+        self.configure();self.execute('create');self.execute('delete')
+        directory=self.instance().directory
+        before={p.name:p.read_bytes() for p in directory.iterdir()}
+        calls=len(self.docker.calls)
+        with self.assertRaisesRegex(e.Conflict,'re-enrollment'):self.execute('create')
+        self.assertEqual(calls,len(self.docker.calls))
+        self.assertEqual(before,{p.name:p.read_bytes() for p in directory.iterdir()})
+
     def test_purge_archives_binding_without_removing_provider(self):
         self.configure();self.execute('create')
         binding=json.loads((self.instance().directory/'gateway-binding.json').read_text())
