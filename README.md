@@ -81,13 +81,13 @@ leave an agent shell and open another while those services keep running.
 Fenced supports macOS on ARM64 and Ubuntu 26.04 on ARM64 or AMD64. It requires
 Nix and a local Docker runtime; on macOS, Docker can run through Colima.
 
-Follow the [installation guide](host/INSTALL.md) to clone Fenced into `~/fenced`,
-prepare images, and configure your workspace. Keep your development repositories
-outside the Fenced checkout. The `fenced` command loads its pinned Nix tools
-automatically.
+Follow the [installation guide](host/INSTALL.md) to select a reviewed checkout,
+run `./fenced install` outside all agent workspaces, prepare images and configure
+your workspace. Run host commands from the protected installed copy; `fenced`
+loads its pinned Nix tools automatically.
 
 The examples below assume installation and configuration are complete. Use
-`~/fenced/fenced` if you have not added `fenced` to your PATH.
+`~/.local/share/fenced/fenced` if you have not added the installed directory to PATH.
 
 ## Everyday workflow
 

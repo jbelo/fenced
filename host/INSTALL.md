@@ -1,42 +1,73 @@
-# Install from a checkout
+# Install protected host code
 
-Use a clean, committed Fenced checkout on the machine running Docker. The checkout
-is the installation: keep it for commands, pinned dependencies, image build inputs
-and agent references. Your repositories, credentials, profiles and mutable state
-live elsewhere. No Nix package installation is required.
+Use a trusted, clean, committed Fenced checkout to build images and install host code.
+Production commands and the gateway helper must execute code outside every agent
+workspace. A checkout can remain a development entry point, but is not a protected
+installation when agents can write its parent workspace.
 
-## Clone a selected revision
+## Install a reviewed revision
 
-Install Nix first and open a new login shell. On the host:
-
-```sh
-git clone https://github.com/jbelo/fenced.git "$HOME/fenced"
-git -C "$HOME/fenced" checkout --detach <commit-or-tag>
-"$HOME/fenced/fenced" --help
-```
-
-Replace `<commit-or-tag>` with the committed revision selected for your installation.
-Use your configured Git authentication if the repository requires it. A clean
-checkout avoids using uncommitted validation changes as an installation. Do not
-copy private runtime files into the checkout. The launcher and these instructions
-must be present in the selected revision.
-
-The `fenced` launcher enters this checkout's locked Nix host environment for each
-command. It preserves the calling directory and arguments and supplies the checkout
-as the harness's source. Nix's initial dependency download may take time. Normal
-commands never update flake.lock. If Nix is absent from PATH, the launcher tries
-Nix's standard installed shell setup before reporting a missing prerequisite.
-
-Optionally add a convenient command, after checking that the destination is unused:
+Install Nix and open a new login shell. Clone/select the revision using host Git:
 
 ```sh
-mkdir -p "$HOME/.local/bin"
-ln -s "$HOME/fenced/fenced" "$HOME/.local/bin/fenced"
+git clone https://github.com/jbelo/fenced.git "$HOME/fenced-source"
+git -C "$HOME/fenced-source" checkout --detach <reviewed-commit-or-tag>
+"$HOME/fenced-source/fenced" install --workspace "$HOME/personal/workspace"
 ```
 
-Ensure `~/.local/bin` is on your PATH, or keep using `~/fenced/fenced` directly.
-The launcher resolves its symlink back to the checkout. It does not edit shell
-startup files. You do not need to enter `nix develop` manually.
+`install` archives Git HEAD, not untracked files or runtime state, and refuses tracked
+edits. It copies the complete committed source needed by host commands, pinned Nix
+inputs, legacy launchers and extra adapters into `~/.local/share/fenced`. This is a
+regular operator-owned tree (root 0700, code directories 0755, files 0644/0755), not a
+symlink into the checkout or a root-owned Nix package. The installed command still
+uses the locked Nix host environment; initial dependency downloads may take time.
+It preserves the caller's directory and arguments and never updates flake.lock.
+No configuration, credentials, Docker resources, shell profiles or agent homes are
+changed by installation. No automatic download/update of Fenced source occurs.
+
+The default destination avoids the old hand-copied `~/.local/lib/fenced` library.
+Use `--destination /absolute/protected/path` to choose another location. Registered
+manifest workspaces, historical applied record roots, default legacy profiles/settings,
+and the source checkout are excluded. Repeat `--workspace PATH` for **every additional
+unregistered/legacy agent mount**, including a parent workspace containing the source.
+Filesystem modes cannot establish that an unregistered path is not mounted in an agent.
+Unsafe/symlinked/writable ancestry and an existing unmanaged destination are refused.
+
+Run the installed copy directly, or put it first on PATH in your own shell setup:
+
+```sh
+"$HOME/.local/share/fenced/fenced" --help
+export PATH="$HOME/.local/share/fenced:$PATH"
+command -v fenced
+```
+
+Replace old checkout aliases/symlinks in your shell configuration yourself; an alias
+can take precedence over PATH. The installer does not overwrite `~/.local/bin/fenced`.
+The checkout may be moved or removed after installation. Keep a separate trusted
+checkout for upgrades and builds; run `./fenced install` there after selecting the
+next reviewed commit. Do not install while Fenced commands or gateway helpers are
+running: publication replaces the tree, and imports already in progress are not an
+upgrade transaction. The installer serializes competing installs. On repeat, it
+preserves the previous tree under `.fenced-previous-<uuid>` beside the destination;
+the JSON result reports this path and revision. It never automatically deletes old
+installations. Unpublished staging files created by a failed install are cleaned up;
+if interrupted between renames, the previous tree remains at that backup path.
+
+## Point gateway helpers at the installed library
+
+After review, the operator updates only `fenced_lib` in their protected gateway
+operator JSON (use the actual absolute home path, not a literal `~`):
+
+```json
+{"fenced_lib": "/Users/operator/.local/share/fenced/host/lib"}
+```
+
+Keep the other existing operator fields unchanged. The installer prints `fenced_lib`
+and refreshes this same path on every install. Do not point it at the workspace,
+a symlink or the Nix store. Helpers need Python with PyYAML; use the installed
+`fenced exec python3 ...` or its pinned host shell for helper invocations when needed.
+The shared interface is [Gateway host-library contract](SPEC.md#gateway-host-library-contract-v1).
+The owner performs real installation/configuration after review; tests use isolated HOME.
 
 ## Prepare the host and workspace
 
@@ -48,7 +79,7 @@ On macOS/ARM64, keep the existing Colima installation and choose its local conte
 mkdir -p "$HOME/workspace/stories"
 mkdir -p "$HOME/.config/fenced" "$HOME/.local/state/fenced"
 chmod 700 "$HOME/.config/fenced" "$HOME/.local/state/fenced"
-"$HOME/fenced/fenced" doctor --context default \
+"$HOME/.local/share/fenced/fenced" doctor --context default \
   --workspace "$HOME/workspace" --writable stories
 ```
 
@@ -64,7 +95,7 @@ Images must exist locally before initialization. For a fresh host, start with th
 the launcher, using absolute script/input paths when outside the Fenced checkout:
 
 ```sh
-"$HOME/fenced/fenced" exec python3 "$HOME/fenced/host/build-images.py" \
+"$HOME/.local/share/fenced/fenced" exec python3 "$HOME/fenced/host/build-images.py" \
   --context default --inputs "$HOME/fenced/host/image-inputs.json" \
   --agent-tag fenced-agent:local --proxy-tag fenced-proxy:local \
   --output "$HOME/.local/state/fenced/base-build"
@@ -169,7 +200,7 @@ outside Git and Nix's store.
 For Fenced development or an interactive sequence of host commands:
 
 ```sh
-"$HOME/fenced/fenced" shell
+"$HOME/.local/share/fenced/fenced" shell
 # Pinned host tools are now on PATH. Leave with:
 exit
 ```

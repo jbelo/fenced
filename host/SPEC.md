@@ -1037,3 +1037,54 @@ inspected container ID succeeds, while failed inspection alone never means absen
 For an explicit shell command removed by stop before Docker yields its exit status,
 shell returns 0 (external removal completed); otherwise it propagates the command's
 exit status.
+
+
+### Gateway host-library contract (v1)
+
+This is the cross-repository interface consumed by agent-gateway's host helpers
+(`gateway_host.py`, initially revision `199929d`). Keep it compatible or coordinate
+an interface revision before changing it. Fenced's `test_gateway_contract.py` exercises
+this surface with an executor-generated record; it must fail in Fenced first when
+these guarantees change. It requires Python with PyYAML, macOS or Linux, and the same
+host operator UID/context as Fenced. It performs no Docker actions itself.
+
+The operator config `fenced_lib` names the real installed directory
+`~/.local/share/fenced/host/lib` (expanded to an absolute path). Gateway validates it
+and both module files as operator-owned, without symlink components, outside all
+agent mounts, and not group/world writable. Both imports must resolve to that exact
+directory. Install copies the entire committed runtime rather than just two modules,
+so model capability descriptors and extra adapters remain available. No provider
+credential or environment state is bundled with installed code.
+
+| Export | Consumer guarantee |
+| --- | --- |
+| `fenced_model.workspace_boundaries(directory=None, writable=(), selected=None)` | Read-only inventory of every registered `*.yaml` workspace, additional absolute mount roots and optional selected manifest; includes lexical/canonical boundaries. Missing registry is empty. Invalid/unsafe registered policy fails closed; no file/directory creation. Gateway passes `directory` and `writable` explicitly. |
+| `fenced_state.check_path(path, writable=(), directory=False)` | Read-only validation, returning stat information for an existing path or `None` for absence. Reject symlinks, mount overlap, unsafe ancestry/ownership. State directory must be operator-owned 0700; state files regular, single-link, operator-owned 0600. Root-owned sticky temporary ancestors are allowed. |
+| `fenced_state.read_json(path, writable=())` | Same protected-file checks; dictionary on success, `None` for confirmed absence. Bound input to 1 MiB; reject duplicate keys, non-finite constants, malformed/non-object JSON. Recheck identity/stamps while reading; uncertain reads are errors, never absence. |
+| `fenced_state.environment_lock(directory, writable=())` | Context manager using nonblocking exclusive `flock` on the existing stable directory inode, opened without symlink following. Never creates a lock file or state directory. Rechecks inode on entry/exit. Absence is an optimistic observation only; if it appears during the context, report change. Provider mutations require the directory to exist first. |
+| `fenced_state.Busy`, `fenced_state.Changed`, `fenced_model.Error` | Busy means lock contention (helper exit 4); Changed means invalidated observation (runtime failure, exit 1). Invalid/unsafe input raises Error, a ValueError subclass (helper exit 2). Ordinary OS/inspection errors are not evidence of absence. |
+
+Gateway reads `<fenced_state_root>/<env>/record.json`, written by explicit Fenced
+create with `version: 1`. Its required projection is `name` (selected environment
+name), `environment_id` (canonical UUID), `manifest.workspace.root` (canonical absolute
+applied workspace), `manifest.runtime.context` (local Docker context), and `resources`
+containing the internal network with `role: internal`, `kind: network`, `id` (Docker's
+physical ID). Other record fields remain Fenced-owned; gateway does not write them.
+The network entry must be durable **before** calling provider ensure. Gateway also
+checks the actual internal bridge and labels `io.fenced.environment-id` and
+`io.fenced.role=internal`; names alone never establish ownership. Binding remains
+external and is not added as a Fenced resource.
+
+The consumer inventories registered/explicit roots, reads the protected record, adds
+its applied/historical workspace root, then rechecks the state directory and its own
+code/config paths against that complete boundary. It checks environment name/UUID and
+context, and rereads the full record and boundary inventory after locking; any change
+requires retry. Missing state is an error for provider mutation, not permission to
+initialize Fenced state. The directory inode must not be replaced while registered.
+
+Lock order is environment directory, then provider instance directory. Manual helper
+calls acquire `environment_lock`; Fenced calls the helper with `--invoked-by-fenced`
+only while already holding that same lock, so the child does not reacquire it. This
+flag is a trusted host calling convention, not a permission grant or inherited lock
+handle. The provider does not depend on Fenced's operation journal/runtime marker or
+session registry and must not introduce a separate environment lock.

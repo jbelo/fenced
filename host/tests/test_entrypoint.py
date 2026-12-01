@@ -60,6 +60,14 @@ class EntrypointTests(unittest.TestCase):
         for args in [('wrong',), ('exec',), ('shell', 'unexpected')]:
             self.assertEqual(self.run_entry(*args).returncode, 2)
 
+    def test_explicit_install_dispatch_ignores_environment_selection(self):
+        self.env['FENCED_ENV'] = 'work'
+        result = self.run_entry('install', '--destination', 'outside workspace')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['args'][-7:], ['--command', 'python3',
+            str(self.checkout.resolve() / 'host/install.py'), '--source', str(self.checkout.resolve()),
+            '--destination', 'outside workspace'])
+
     def test_model_is_additive(self):
         args = json.loads(self.run_entry('model', 'plan', '--env', 'company').stdout)['args']
         self.assertEqual(args[-5:], ['--command', 'fenced-model', 'plan', '--env', 'company'])
