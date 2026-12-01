@@ -216,10 +216,62 @@ make -f extras/foundationdb/Makefile fdb-clean-data
 - This addon is intentionally separate from the main harness so non-FoundationDB users do not pay the complexity cost.
 - If you do not need client libraries in the agent image, you can skip `agent-fdb-build` and just run the database container for integration tests.
 
-## Manifest model planning
+## Managed manifest environments
 
-`model-capability.json` declares the new offline planner's managed/external modes
-and matching `fdbcli`/client-library requirements. See the authoritative
-[host manifest model](../../host/SPEC.md#manifest-and-environment-model-version-1).
-It does not start FoundationDB, configure a database or install cluster files.
-The existing Make targets and agent usage bundle are unchanged.
+The manifest lifecycle supports a single-node development database using matching
+7.3.x server and agent-client images already available to Docker:
+
+```yaml
+image:
+  reference: go-agent-all:latest
+  tools: ["fdbcli:7.3.68", "libfdb_c:7.3.68"]
+capabilities:
+  foundationdb:
+    mode: managed
+    image: foundationdb/foundationdb:7.3.68
+    version: "7.3.68"
+```
+
+Run the normal host `fenced create`, `start`, `shell`, `stop`, and `delete` commands.
+Creation is stopped. Start verifies actual fdbcli and libfdb_c versions from the
+agent image; the service verifies its server/CLI versions before opening data.
+Readiness queries the real database from the agent's internal network. Unsupported
+versions, external mode, missing metadata, changed ownership or configuration fail
+closed. Version upgrades require a separate explicit database migration; changing
+an image at the same version replaces only the stopped service container.
+
+The server has a read-only root, no Linux capabilities, no host port, no upstream
+network and one private `foundationdb-data` volume. Its fixed internal IPv4 address,
+subnet, cluster ID, volume UUID and initialization receipt are protected in the
+environment's `foundationdb.json`. The cluster file and database files persist in
+the private volume. New environments reserve a non-overlapping /24 in 10.246.0.0/16;
+existing externally bound internal networks retain their subnet. Retained recreation
+must reuse the address/subnet; occupation by an unrelated network is a conflict,
+never a reason to redirect existing data. Adding this extra to a stopped base
+environment replaces its implicit-IPAM network once to enable a fixed address.
+
+First start initializes only the newly reserved volume/cluster, after recording an
+initialization attempt durably, using `configure new single ssd`. Native `new`
+refuses an already configured database; Fenced never falls back to `configure` or
+`FORCE`. A pending first initialization can resume with the same cluster identity:
+if status already shows availability, it skips initialization; otherwise only the
+same guarded `new` operation may retry. This is necessary because 7.3 fdbcli's JSON
+status path may time out before the database is configured. A timeout is never
+readiness evidence. The first successful version-checked readiness is recorded
+before any session is admitted. After that receipt exists, initialization is never
+run again, even if the database becomes unavailable or loses configuration.
+
+The volume's initial cluster file is atomically published only into an empty
+reserved volume (or its own interrupted temporary-file write). A missing cluster
+file beside database files is a recovery error. Repeated start never resets data.
+This is a single-node development database, not a replicated production deployment.
+
+Sessions receive `FDB_CLUSTER_FILE=/tmp/fenced-foundationdb.cluster`, written for
+that session, never into a shared home. Use this environment variable; do not
+replace it with a legacy `$HOME/.fdb.cluster`. Stop preserves data. Delete retains
+the data volume and cluster identity; create reuses both. Removing the capability
+from a stopped manifest removes its service but retains its data for re-enabling or
+explicit environment purge. `delete --purge` removes the verified data volume before
+retiring cluster metadata. External FoundationDB remains deferred and refused.
+
+The legacy Make targets above remain unchanged and do not manage manifest records.

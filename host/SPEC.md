@@ -1139,3 +1139,14 @@ Observation takes existing locks without creating directories. Busy exits 4.
 Pool registry mode checks are identical offline and live: operator-owned regular
 files, outside workspace mounts, not group/world writable; executor journals are
 0600. Pools and environment state must belong to this operator on this host.
+
+### Managed capability execution
+
+Managed FoundationDB is implemented by its extra adapter: private data, fixed
+internal address, persistent cluster identity, single-node initialization recovery,
+version-aligned images and agent-path database readiness. It never uses the proxy
+or exposes a host port. See `extras/foundationdb/README.md` for the supported 7.3.x
+contract and failure behavior. External FoundationDB remains refused (owner deferred
+it to a separate ticket). Container-specific create/configuration checks, tool
+verification and session setup are adapter hooks; ownership and deletion stay in the
+executor. Removed capabilities retain their private data records until purge.

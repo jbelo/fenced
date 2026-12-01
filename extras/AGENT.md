@@ -14,7 +14,7 @@ These installed files are self-contained; access to the fenced checkout is not n
 | Agent gateway | Live GitHub/Shortcut reads including PR feedback and private PR-description images (`github pr attachment`, mandatory `--output`, 4 MiB, no overwrites; `exoscale/kms`, workspace `exoscale`); `http://agent-gateway:8080`; `agentctl` in gateway/all images | `agent-gateway` |
 | Cassandra | Identities/API keys in `idstore`; `go-agent-cassandra:9042` | `cassandra-connect` |
 | OpenBao | Disposable secrets API: HTTP `go-agent-openbao:8200`; separate verified TLS `go-agent-openbao-tls:8443`, CA/token in `$HOME/.openbao-test/` | `openbao-connect` |
-| FoundationDB | Database storage; use `$HOME/.fdb.cluster`, not just `go-agent-fdb:4500` | `foundationdb-connect` |
+| FoundationDB | Database storage; preserve `FDB_CLUSTER_FILE` in managed sessions; legacy default `$HOME/.fdb.cluster` | `foundationdb-connect` |
 | KMS | GVA: `http://go-agent-kms-gva2:8080`; FRA: `http://go-agent-kms-fra1:8080` | `kms-connect` |
 | Native KMS | Requested process startup with supplied binary/material and explicit FDB namespace | `kms-run` |
 | Terraform | Local provider testing, SDK discovery, authorized plans and test runs | `terraform-exoscale-run` |

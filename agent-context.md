@@ -77,7 +77,7 @@ Optional extras:
 - The separate `go-agent-java` image adds only Java 25 for host-built Public API uberjars in the shared story checkout. It does not provide Clojure build tools or manage service configuration.
 - Use `$HOME/.agents/skills/public-api-run/SKILL.md` to launch and check the prepared Public API JAR inside your container, or prepare local runtime configuration when explicitly requested.
 - The Public API agent image adds Java 25, Clojure CLI and `public-api-clojure` for host-prepared repo-local `.deps-cache` dependencies. Use the wrapper for those caches; service configuration remains separate. See the installed extras guide.
-- FoundationDB provides database storage; KMS uses it for key-management state.
+- FoundationDB provides database storage; KMS uses it for key-management state. Managed sessions set `FDB_CLUSTER_FILE`; preserve it and use the `foundationdb-connect` skill for read-only diagnostics.
 - For explicitly requested native KMS startup inside this container, use `$HOME/.agents/skills/kms-run/SKILL.md` with supplied key material and an explicit persistent database namespace.
 - KMS can run as one or two local zones; Redpanda provides Kafka-compatible messaging.
 - The XKS test proxy exposes a TLS/SigV4 endpoint with SoftHSM test keys; its public CA and credentials must be supplied separately. See the installed extras guide for client trust and proxy bypass.

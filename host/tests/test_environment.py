@@ -55,12 +55,12 @@ class FakeDocker:
                 for i,a in enumerate(args):
                     if a == '--mount':
                         parts = dict(v.split('=',1) if '=' in v else (v,True) for v in args[i+1].split(','))
-                        mounts.append({'Source':parts['src'], 'Destination':parts['dst'], 'RW': not parts.get('readonly')})
-                raw.update(Image=next(a for a in args if a.startswith('sha256:')), Config={'Labels':labels,'User':args[args.index('--user')+1] if '--user' in args else ''},
+                        mounts.append({'Type':parts['type'], 'Name':parts['src'] if parts['type']=='volume' else '', 'Source':parts['src'], 'Destination':parts['dst'], 'RW': not parts.get('readonly')})
+                raw.update(Image=next(a for a in args if a.startswith('sha256:')), Config={'Entrypoint':[args[args.index('--entrypoint')+1]] if '--entrypoint' in args else None,'Cmd':list(args[args.index(next(a for a in args if a.startswith('sha256:')))+1:]),'Labels':labels,'User':args[args.index('--user')+1] if '--user' in args else ''},
                            HostConfig={'Privileged':False,'ReadonlyRootfs':'--read-only' in args,
                              'CapDrop':['ALL'] if '--cap-drop' in args else [],
                              'Tmpfs':dict(args[i+1].split(':',1) for i,a in enumerate(args) if a=='--tmpfs')}, Mounts=mounts,
-                           State={'Status':'created','Running':False,'ExitCode':0}, NetworkSettings={'Networks':{network:{}}})
+                           State={'Status':'created','Running':False,'ExitCode':0}, NetworkSettings={'Networks':{network:{'IPAMConfig':{'IPv4Address':args[args.index('--ip')+1]} if '--ip' in args else {}}}})
             self.objects[kind,name] = raw
             if self.fail_after == labels.get(o.PREFIX+'role'):
                 self.fail_after=None

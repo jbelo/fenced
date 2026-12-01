@@ -229,7 +229,7 @@ class Environment:
         values = {'environment-id': self.record['environment_id'], 'role': role}
         if creation:
             values['creation-id'] = creation
-            if role in ('agenthome', 'gomodcache'): values['volume-id'] = creation
+            if any(r['role'] == role and r['kind'] == 'volume' for r in m.desired(self.name, self.manifest)): values['volume-id'] = creation
         if session: values['session-id'] = session
         return [v for k, value in values.items() for v in ('--label', observer.PREFIX + k + '=' + value)]
 
@@ -259,6 +259,8 @@ class Environment:
                             not raw.get('Options') and not raw.get('EnableIPv6'), 'network isolation/configuration changed')
                 elif kind == 'volume':
                     require(raw['Driver'] == 'local' and not raw.get('Options'), 'volume driver/options changed')
+                elif resource['role'] in self.adapters:
+                    self.adapters[resource['role']].check_config(raw)
                 else:
                     hc = raw['HostConfig']
                     require(raw['Image'] == self.images['egress'] and not hc['Privileged'] and
@@ -305,7 +307,7 @@ class Environment:
             for saved in self.record['resources']:
                 require((saved['kind'], saved['name']) in present, 'recorded resource missing; explicit recovery required')
             saved_roles = {r['role'] for r in self.record['resources']}
-            if not changed and saved_roles == {r['role'] for r in desired}:
+            if not changed and {r['role'] for r in desired} <= saved_roles:
                 self.check_config()
                 for key in self.manifest['capabilities']: self.adapters[key].ensure(credentials)
                 return {'name': self.name, 'created': False}
@@ -314,6 +316,7 @@ class Environment:
             egress_changed = self.record['manifest']['egress'] != self.manifest['egress']
             replace_roles = set().union(*(self.adapters[key].replacement_roles() for key in self.manifest['capabilities']))
             for r in reversed(self.record['resources']):
+                if r['kind'] == 'volume' and r['role'] not in target_roles: continue
                 if r['role'] not in target_roles or r['role'] in replace_roles or (r['role'] == 'egress' and egress_changed):
                     require(r['kind'] != 'volume', 'reconciliation never deletes persistent data')
                     removals.append(dict(action='remove', role=r['role'], kind=r['kind'], name=r['name'],
@@ -461,9 +464,13 @@ class Environment:
         kind, role, name = resource['kind'], resource['role'], resource['name']
         labels = self.labels(role, creation=creation)
         if kind == 'network':
-            options = [v for key in self.manifest['capabilities'] for v in self.adapters[key].network_options(role)]
+            fixed = [getattr(self.adapters[key], 'fixed_network_options', lambda role: [])(role) for key in self.manifest['capabilities']]
+            fixed = [v for v in fixed if v]
+            require(len(fixed) <= 1, 'conflicting capability network reservations')
+            options = fixed[0] if fixed else [v for key in self.manifest['capabilities'] for v in self.adapters[key].network_options(role)]
             self.docker.call('network', 'create', '--driver', 'bridge', *(['--internal'] if role == 'internal' else []), *options, *labels, name)
         elif kind == 'volume': self.docker.call('volume', 'create', *labels, name)
+        elif role in self.adapters: self.adapters[role].make_resource(resource, labels)
         else:
             self.docker.call('container', 'create', '--name', name, *labels,
                              '--network', self.resource('upstream')['name'], '--security-opt', 'no-new-privileges',
@@ -522,7 +529,12 @@ class Environment:
             f'else test -z "$(ls -A {v})"; printf %s {token} > {v}/.fenced-owner; '
             f'chown {os.getuid()}:{os.getgid()} {v}; fi' for v, token in tokens)
         self.ephemeral(script, root=True, volumes=True)
-        tools = ['bash', 'curl', 'tmux'] + self.manifest['image']['tools']
+        declared = set()
+        for key in self.manifest['capabilities']:
+            adapter = self.adapters[key]
+            getattr(adapter, 'verify_tools', lambda: None)()
+            declared.update(getattr(adapter, 'declared_tools', lambda: [])())
+        tools = ['bash', 'curl', 'tmux'] + [t for t in self.manifest['image']['tools'] if t not in declared]
         require(all(re.fullmatch(r'[a-zA-Z0-9_.+-]+', tool) for tool in tools), 'unsupported tool declaration for base environment')
         self.ephemeral('; '.join('command -v ' + shlex.quote(tool) + ' >/dev/null' for tool in tools))
         for r in observed['resources']:
@@ -743,6 +755,6 @@ if ! getent passwd "$(id -u)" >/dev/null && [ -r /usr/local/lib/libnss_wrapper.s
   export LD_PRELOAD=/usr/local/lib/libnss_wrapper.so
 fi;
 '''
-        cid = self.docker.call(*args, '--entrypoint', '/bin/bash', self.images['agent'], '-lc', identity + script)
+        cid = self.docker.call(*args, '--entrypoint', '/bin/bash', self.images['agent'], '-lc', identity + ''.join(getattr(self.adapters[key], 'session_setup', lambda: '')() for key in self.manifest['capabilities']) + script)
         self.docker.call('container', 'start', cid)
         return {'name': name, 'id': cid, 'session_id': uid}

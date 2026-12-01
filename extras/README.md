@@ -32,7 +32,7 @@ existing agent homes.
 - [Public API agent tooling](agent-public-api/README.md): Java 25, Clojure CLI, host-prepared repo-local dependency caches and offline resolution checks.
 - [Public API runtime agent extension](agent-public-api-runtime/README.md): Java 25 only, for running host-built Public API uberjars from the shared checkout.
   Its [local host setup guide](agent-public-api-runtime/SETUP.md) covers schemas, fixed local test credentials, certificates, and build/run steps.
-- [FoundationDB](foundationdb/README.md): database service and agent client libraries.
+- [FoundationDB](foundationdb/README.md): managed manifest database, persistent private data and aligned agent client libraries.
 - [Redpanda](redpanda/README.md): broker service and agent CLI.
 - [KMS](kms/README.md): one or two local KMS zones, plus native agent-process startup guidance.
 - [XKS test proxy](xks-test-proxy/README.md): TLS/SigV4 proxy with SoftHSM test keys and agent root SSH access for local debugging.
