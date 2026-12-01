@@ -75,6 +75,44 @@ class DeleteTests(unittest.TestCase):
         self.execute('delete');self.assertTrue(all(k[0]=='volume' for k in self.docker.objects))
         self.assertEqual(self.record()['manifest']['runtime']['context'],'default')
 
+    def test_purge_retires_uuid_only_after_private_removal(self):
+        self.execute('create');old=self.record()['environment_id'];self.execute('delete')
+        self.execute('delete',purge=True)
+        self.assertEqual(self.docker.objects,{})
+        directory=self.instance().directory
+        self.assertFalse(any((directory/n).exists() for n in ('record.json','runtime.json','operation.json')))
+        self.execute('delete',purge=True);self.execute('create')
+        self.assertNotEqual(old,self.record()['environment_id'])
+
+    def test_purge_resumes_after_volume_removal_without_replacing_data(self):
+        self.execute('create');call=self.docker.call
+        def fail(kind,action,*args,**kw):
+            value=call(kind,action,*args,**kw)
+            if kind=='volume' and action=='rm':raise o.InspectionError('interrupted volume removal')
+            return value
+        with patch.object(self.docker,'call',side_effect=fail):
+            with self.assertRaises(o.InspectionError):self.execute('delete',purge=True)
+        with self.assertRaises(e.Conflict):self.execute('delete')
+        self.execute('delete',purge=True);self.assertEqual(self.docker.objects,{})
+
+    def test_purge_metadata_retirement_survives_record_unlink(self):
+        from pathlib import Path
+        self.execute('create');identity=self.record()['environment_id'];directory=self.instance().directory
+        unlink=Path.unlink
+        def fail(path,*args,**kwargs):
+            value=unlink(path,*args,**kwargs)
+            if path==directory/'record.json':raise OSError('crash after record unlink')
+            return value
+        with patch.object(Path,'unlink',fail):
+            with self.assertRaises(OSError):self.execute('delete',purge=True)
+        self.assertFalse((directory/'record.json').exists())
+        journal=json.loads((directory/'operation.json').read_text())
+        self.assertEqual(journal['retirement_record']['environment_id'],identity)
+        with self.assertRaises(e.Conflict):self.execute('create')
+        self.execute('delete',purge=True)
+        self.assertFalse((directory/'operation.json').exists())
+        self.execute('create');self.assertNotEqual(identity,self.record()['environment_id'])
+
     def test_pending_create_requires_resume_and_absent_is_noncreating(self):
         self.assertEqual(self.execute('delete')['state'],'absent')
         self.assertFalse(self.instance().directory.exists())

@@ -185,5 +185,6 @@ reinterpretation. Apply in-place edits with stop → edit → create → start; 
 changes require a new environment. The gateway adapter uses provider-owned host
 helpers; see [gateway enrollment](extras/agent-gateway/README.md#manifest-environment-enrollment)
 for prerequisites and current validation limits. Managed FoundationDB, pools,
-deletion and migration are not enabled in this slice. See [the host contract](host/SPEC.md#manifest-executor-slice-3)
+migration are not enabled in this slice. `delete` retains private data and UUID;
+`delete --purge` explicitly removes verified private data. Both preserve external gateways. See [the host contract](host/SPEC.md#manifest-executor-slice-3)
 for supported behavior and [installation](host/INSTALL.md) for prerequisites.

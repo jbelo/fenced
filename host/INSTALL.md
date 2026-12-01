@@ -235,7 +235,9 @@ Legacy profiles/settings/receipts are preserved and are never silently converted
 `create` leaves supporting containers stopped; `start` or `shell --env NAME` verifies
 readiness. Shell auto-start never creates a missing environment. Stop retains volumes
 and refuses active sessions unless `--sessions` explicitly authorizes termination.
-Pool provisioning, delete/purge and live migration remain later work.
+Delete retains private data; `delete --purge` explicitly removes verified private
+volumes and retires the UUID. Pools and gateway provider resources are never environment
+deletion targets. Pool provisioning and live migration remain later work.
 
 To apply supported manifest edits: stop (explicit `--sessions` if needed), edit,
 create, then start or shell. Egress policy changes recreate the stopped proxy while

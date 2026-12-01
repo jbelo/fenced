@@ -148,6 +148,12 @@ def load(directory, filename, manifest, writable):
     paths = [directory / name for name in ('record.json', 'runtime.json', 'operation.json')]
     record, runtime, operation = [read_json(path, writable) for path in paths]
     roots = list(writable)
+    retirement = operation.get('retirement_record') if type(operation) is dict else None
+    if retirement is not None:
+        model.require(operation.get('verb') == 'purge' and type(retirement) is dict and
+                      (record is None or record == retirement), 'invalid purge retirement evidence')
+        # Durable completed intent bridges unlink(record) -> unlink(operation).
+        record = retirement
     if record is not None:
         model.fields(record, ('version', 'name', 'environment_id', 'manifest', 'resources'), ('pools',))
         record['manifest'] = model.normalize(record['manifest'], filename, snapshot=True)
@@ -165,7 +171,7 @@ def load(directory, filename, manifest, writable):
         model.string(runtime['daemon_id'])
         model.require(type(runtime['started']) is bool, 'started must be boolean')
     if operation is not None:
-        _version(operation, ('environment_id', 'operation_id', 'verb', 'target_digest', 'target_manifest', 'phase', 'steps'), ('source_manifest',))
+        _version(operation, ('environment_id', 'operation_id', 'verb', 'target_digest', 'target_manifest', 'phase', 'steps'), ('source_manifest', 'retirement_record'))
         model.identifier(operation['environment_id'])
         model.identifier(operation['operation_id'])
         model.require(operation['verb'] in ('create', 'delete', 'purge') and
@@ -208,6 +214,12 @@ def load(directory, filename, manifest, writable):
                     model.string(step[key])
             if step['creation_id'] is not None:
                 model.identifier(step['creation_id'])
+        if retirement is not None:
+            model.require(operation['target_manifest'] == record['manifest'] and
+                          all(s['action'] == 'remove' and s['status'] == 'complete' for s in operation['steps']) and
+                          {(s['kind'], s['name'], s['prior_id']) for s in operation['steps']} ==
+                          {(r['kind'], r['name'], r['id']) for r in record['resources']},
+                          'purge retirement requires completed removal intent for every private resource')
     # Historical/target workspace roots can make a previously safe state location unsafe.
     check_path(directory, roots, directory=True)
     for path in paths:

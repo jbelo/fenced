@@ -173,6 +173,17 @@ class GatewayTests(unittest.TestCase):
         self.assertTrue((self.instance().directory/'gateway-binding.json').exists())
         self.execute('delete')
 
+    def test_purge_archives_binding_without_removing_provider(self):
+        self.configure();self.execute('create')
+        binding=json.loads((self.instance().directory/'gateway-binding.json').read_text())
+        self.execute('delete',purge=True)
+        self.assertIn(('container','external-gateway'),self.docker.objects)
+        directory=self.instance().directory
+        self.assertFalse((directory/'gateway-binding.json').exists())
+        archive=directory/('retired-'+binding['environment_id']+'-gateway-binding.json')
+        self.assertEqual(json.loads(archive.read_text()),binding)
+        self.assertFalse((directory/'record.json').exists())
+
     def test_transport_codes_invalid_json_and_bounded_output(self):
         self.configure();adapter=self.instance().adapters['gateway']
         invoke=adapter.__class__.__init__.__globals__['invoke']

@@ -22,6 +22,7 @@ def main(argv=None):
                                      'delete', 'meta', 'story', 'launch', 'configure', 'refresh-service', 'upgrade-agent', 'template'])
     choice = p.add_mutually_exclusive_group(); choice.add_argument('--env'); choice.add_argument('--manifest')
     p.add_argument('--gateway-credentials', choices=['shared', 'dedicated'])
+    p.add_argument('--purge', action='store_true')
     p.add_argument('--sessions', action='store_true')
     p.add_argument('--story'); p.add_argument('--no-tmux', action='store_true')
     p.add_argument('--workspace'); p.add_argument('--writable', action='append')
@@ -35,6 +36,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     try:
         model.require(not args.gateway_credentials or args.action == 'create', '--gateway-credentials belongs to create')
+        model.require(not args.purge or args.action == 'delete', '--purge belongs to delete')
         model.require(not args.sessions or args.action in ('stop', 'delete'), '--sessions belongs to stop/delete')
         model.require(args.action == 'shell' or not (args.story or args.no_tmux or command), 'session options belong to shell')
         if args.action == 'init':
@@ -63,7 +65,7 @@ def main(argv=None):
                     result = instance.create(args.gateway_credentials)
                 elif args.action == 'start': result = instance.start()
                 elif args.action == 'stop': result = instance.stop(args.sessions)
-                elif args.action == 'delete': result = instance.delete(args.sessions)
+                elif args.action == 'delete': result = instance.delete(args.sessions, args.purge)
                 else:
                     script = shlex.join(command) if command else ('exec bash' if args.no_tmux else None)
                     result = instance.session(args.story, script)

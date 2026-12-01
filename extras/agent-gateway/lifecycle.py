@@ -193,6 +193,19 @@ class Adapter:
         self.runner('agent-gateway-access', ['detach', *self.arguments(binding)])
         require(not self.inspect()['attached'], 'gateway attachment remains; stop incomplete')
 
+    def retire(self):
+        # Preserve provider references for explicit retirement; never delete provider data.
+        identity = self.env.record['environment_id']
+        for path in (self.path, self.request_path):
+            value = state.read_json(path, self.env.roots)
+            if value is None: continue
+            require(value.get('environment_id') == identity, 'gateway retirement identity mismatch')
+            archive = path.with_name('retired-' + identity + '-' + path.name)
+            previous = state.read_json(archive, self.env.roots)
+            require(previous is None or previous == value, 'gateway retirement archive conflict')
+            if previous is None: atomic(archive, value)
+            path.unlink()
+
     def ready(self):
         value = self.inspect(admission=True)
         address = str(ipaddress.IPv4Address(value['address']))

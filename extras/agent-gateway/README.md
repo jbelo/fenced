@@ -402,3 +402,13 @@ Validation: fake-helper lifecycle, receipt identity, retry, busy, maintenance,
 readiness and detach failures. The access JSON shape matches the delivered provider helpers. Live consumer and
 two-environment isolation evidence is tracked in the story checkpoint.
 This does not claim live provider or credential verification.
+
+
+Manifest `delete` confirms detach before removing the consumer network and retains
+private Fenced data/UUID. `delete --purge` additionally removes only Fenced-owned data
+and retires that UUID. Both preserve gateway containers, outbound networks and provider
+credentials. Purge archives non-secret request/binding files under
+`retired-<environment-uuid>-gateway-*.json` in Fenced state so their external identity
+is not lost. Provider retirement remains a separate explicit operator workflow.
+A retained environment's replacement network requires explicit gateway re-enrollment;
+the current helper never silently changes an existing binding.

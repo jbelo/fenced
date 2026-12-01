@@ -492,6 +492,7 @@ class Environment:
 
     def start(self):
         require(self.record is not None, 'environment absent; run create first')
+        require(not self.snapshot['operation'], 'pending operation; resume it before start')
         self.marker(False)
         self.preflight()
         observed, sessions, plan = self.observation()
@@ -553,30 +554,32 @@ class Environment:
         finally: os.close(parent)
         self.snapshot['operation'] = None
 
-    def delete(self, sessions=False):
+    def delete(self, sessions=False, purge=False):
         with self.applied():
             observed, active, plan = self.observation(permit_pending=True)
             self.require_sessions(active, sessions, 'delete')
             if not self.record: return {'name': self.name, 'state': 'absent'}
+            verb = 'purge' if purge else 'delete'
             journal = self.snapshot['operation']
             if journal:
-                require(journal['verb'] == 'delete' and journal['target_digest'] == state.manifest_digest(self.manifest),
+                require(journal['verb'] == verb and journal['target_digest'] == state.manifest_digest(self.manifest),
                         'different operation pending; resume it before delete')
             else:
                 present = {(r['kind'], r['name']) for r in observed['resources']}
                 require(all((r['kind'], r['name']) in present for r in self.record['resources']),
                         'missing recorded resource without deletion intent; recovery assessment required')
-                if all(r['kind'] == 'volume' for r in self.record['resources']) and not active:
+                if not purge and all(r['kind'] == 'volume' for r in self.record['resources']) and not active:
                     return {'name': self.name, 'state': 'retained', 'environment_id': self.record['environment_id']}
                 journal = {'version': 1, 'environment_id': self.record['environment_id'], 'operation_id': str(uuid.uuid4()),
-                           'verb': 'delete', 'target_manifest': self.manifest, 'target_digest': state.manifest_digest(self.manifest),
-                           'phase': 'pending', 'steps': [dict(action='retain' if r['kind'] == 'volume' else 'remove',
+                           'verb': verb, 'target_manifest': self.manifest, 'target_digest': state.manifest_digest(self.manifest),
+                           'phase': 'pending', 'steps': [dict(action='retain' if r['kind'] == 'volume' and not purge else 'remove',
                              role=r['role'], kind=r['kind'], name=r['name'], creation_id=None, prior_id=r['id'],
-                             result_id=None, status='pending') for r in reversed(self.record['resources'])]}
+                             result_id=None, status='pending') for r in sorted(self.record['resources'], key=lambda r: {'container': 0, 'network': 1, 'volume': 2}[r['kind']])]}
                 self.save('operation', journal)
             # Journaled absence is legal only for the precise recorded removal target.
             self.verify_delete(journal)
-            self._stop(sessions, missing_ok={r['name'] for r in journal['steps'] if r['action'] == 'remove'})
+            self._stop(sessions, missing_ok={r['name'] for r in journal['steps'] if r['action'] == 'remove'},
+                       release='retirement_record' not in journal)
             _, remaining, _ = self.observation(permit_pending=True)
             for session in remaining:
                 require(not session['active'], 'session remains active; refusing delete')
@@ -587,15 +590,34 @@ class Environment:
                 if step['action'] == 'remove' and found:
                     require(step['status'] != 'complete', 'removed resource reappeared; recovery required')
                     # No force: unexpected network endpoints/container state make Docker refuse.
-                    self.docker.call(step['kind'], 'rm', found['id'])
+                    self.docker.call(step['kind'], 'rm', step['name'] if step['kind'] == 'volume' else found['id'])
                     after = self.verify_delete(journal)
                     require(not any(r['kind'] == step['kind'] and r['name'] == step['name'] for r in after['resources']),
                             'resource removal not confirmed')
                 step['status'] = 'complete'; self.save('operation', journal)
             self.verify_delete(journal)
+            if purge: return self.finish_purge(journal)
             self.save('record', {**self.record, 'resources': [r for r in self.record['resources'] if r['kind'] == 'volume']})
             self.end_operation()
             return {'name': self.name, 'state': 'retained', 'environment_id': self.record['environment_id']}
+
+    def finish_purge(self, journal):
+        observed, sessions, _ = self.observation(permit_pending=True)
+        require(not sessions and not any(r['owner'] == 'environment' for r in observed['resources']),
+                'private resources remain; UUID cannot be retired')
+        identity = self.record['environment_id']
+        if 'retirement_record' not in journal:
+            journal['retirement_record'] = json.loads(json.dumps(self.record))
+            self.save('operation', journal)
+        for adapter in self.adapters.values():
+            getattr(adapter, 'retire', lambda: None)()
+        for filename in ('squid.conf', 'record.json', 'runtime.json'):
+            path = self.directory / filename
+            state.check_path(path, self.roots)
+            if path.exists(): path.unlink()
+        self.end_operation()  # Last durable evidence disappears only after all metadata.
+        self.snapshot['record'] = self.snapshot['runtime'] = None
+        return {'name': self.name, 'state': 'absent', 'retired_environment_id': identity}
 
     def verify_delete(self, journal):
         observed, sessions, plan = self.observation(permit_pending=True)
@@ -620,7 +642,7 @@ class Environment:
     def stop(self, sessions=False):
         with self.applied(): return self._stop(sessions)
 
-    def _stop(self, sessions=False, missing_ok=()):
+    def _stop(self, sessions=False, missing_ok=(), release=True):
         if not self.record:
             self.observation(); return {'name': self.name, 'stopped': True}
         observed, active, plan = self.observation(permit_pending=True)
@@ -643,7 +665,7 @@ class Environment:
         keys = set(self.record['manifest']['capabilities'])
         if self.snapshot['operation']:
             keys.update(self.snapshot['operation']['target_manifest']['capabilities'])
-        if not any(r['role'] == 'internal' for r in self.record['resources']): keys = set()
+        if not release or not any(r['role'] == 'internal' for r in self.record['resources']): keys = set()
         for key in keys:
             require(key in self.adapters, 'missing adapter for capability stop')
             self.adapters[key].detach()

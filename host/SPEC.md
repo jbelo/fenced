@@ -1101,3 +1101,16 @@ Interrupted removal resumes only matching prior IDs and journal intent. Missing 
 foreign replacement, failed inspection, or a different pending operation blocks it.
 No external provider resource is removed. Gateway retained recreation still requires
 explicit re-enrollment for a replacement network under the current helper contract.
+
+
+`delete --purge` extends teardown to verified private volumes, using their recorded
+creation UUID labels and names only after ownership checks. Pools and provider data
+are never purge targets. Completed removal is confirmed before retiring the record.
+The purge journal may then contain `retirement_record`, an exact copy of the old
+record, only with completed removal steps for every private resource. This durable
+evidence survives record/runtime unlink until the journal is removed last; interrupted
+retirement restores that logical record for purge retry and blocks other mutations.
+The stable environment directory is not replaced or removed. Fresh create after
+completed purge allocates a new UUID. Gateway binding/request references are archived
+as `retired-<UUID>-gateway-*.json` for explicit provider retirement; provider resources
+remain external. Generated active policy/metadata is removed, not private workspace data.
