@@ -130,7 +130,8 @@ def catalog():
     result = {}
     for path in sorted(paths):
         item = read_data(path)
-        fields(item, ('id', 'modes', 'tools', 'data', 'versioned'))
+        fields(item, ('id', 'modes', 'tools', 'data', 'versioned'), ('retain_internal_network',))
+        require(type(item.get('retain_internal_network', False)) is bool, 'invalid network retention descriptor')
         key = name(item['id'])
         require(key not in result, 'duplicate capability descriptor')
         require(set(strings(item['modes'])) <= {'managed', 'external'}, 'invalid capability modes')
@@ -354,11 +355,12 @@ def validate_resource(item, observed=False):
         require(item['status'] != 'retained' or item['kind'] == 'volume', 'only volumes may be retained')
 
 
-def retained_record(record):
+def retained_record(record, descriptors=None):
     if not record or not record['resources']: return False
-    gateway = 'gateway' in record['manifest']['capabilities']
+    descriptors = catalog() if descriptors is None else descriptors
+    retain_network = any(descriptors.get(key, {}).get('retain_internal_network', False) for key in record['manifest']['capabilities'])
     return any(r['kind'] == 'volume' for r in record['resources']) and all(
-        r['kind'] == 'volume' or (gateway and r['kind'] == 'network' and r['role'] == 'internal')
+        r['kind'] == 'volume' or (retain_network and r['kind'] == 'network' and r['role'] == 'internal')
         for r in record['resources'])
 
 
@@ -460,7 +462,7 @@ def plan(environment, manifest, record=None, observations=None, session=None, po
         state = 'partial'
     elif not owned_observed:
         state = 'absent'
-    elif retained_record(record) and any(v['kind'] == 'volume' and v['status'] == 'retained' for v in owned_observed) and all(
+    elif retained_record(record, descriptors) and any(v['kind'] == 'volume' and v['status'] == 'retained' for v in owned_observed) and all(
             (v['kind'] == 'volume' and v['status'] == 'retained') or (v['kind'] == 'network' and v['role'] == 'internal') for v in owned_observed):
         state = 'retained'
     elif all(v['kind'] == 'volume' for v in owned_observed):

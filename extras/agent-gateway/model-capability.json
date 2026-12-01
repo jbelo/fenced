@@ -1,1 +1,1 @@
-{"id":"gateway","modes":["external"],"tools":["agentctl"],"data":false,"versioned":false}
+{"id":"gateway","modes":["external"],"tools":["agentctl"],"data":false,"versioned":false,"retain_internal_network":true}

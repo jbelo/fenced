@@ -1109,7 +1109,9 @@ foreign replacement, failed inspection, or a different pending operation blocks 
 No external provider resource is removed. Gateway retained recreation preserves the
 enrolled physical network ID and reuses the existing ensure/attach helpers. Both live
 and stopped container references must be absent before retention is declared; foreign
-endpoints block completion and reuse. No gateway interface change is needed.
+endpoints block completion and reuse. No gateway interface change is needed. The extra descriptor declares
+`retain_internal_network: true`; generic observation/planning uses that declaration
+rather than a capability-name special case.
 
 
 `delete --purge` extends teardown to verified private volumes, using their recorded
