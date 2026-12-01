@@ -99,7 +99,7 @@ def generate(args):
 def squid_policy(manifest):
     egress = manifest['egress']
     m.require(egress['mode'] == 'proxy', 'proxy policy requires proxy mode')
-    lines = ['http_port 3128', 'cache_effective_user proxy', 'acl web_ports port 80 443',
+    lines = ['http_port 3128', 'shutdown_lifetime 1 seconds', 'cache_effective_user proxy', 'acl web_ports port 80 443',
              'acl CONNECT method CONNECT', 'cache deny all', 'access_log stdio:/var/log/squid/access.log',
              'cache_log stdio:/var/log/squid/cache.log', 'pid_filename /run/squid/squid.pid', 'coredump_dir /tmp',
              'via off', 'forwarded_for delete']
@@ -411,6 +411,22 @@ class Environment:
         self.marker(True)
         return {'name': self.name, 'started': True}
 
+    def session_raw(self, cid):
+        """A competing shell/stop may remove this exact session, never its replacement."""
+        try:
+            return self.docker.inspect('container', [cid])[0]
+        except observer.InspectionError:
+            if any(r['kind'] == 'container' and r['docker_id'] == cid for r in self.docker.scan()):
+                raise
+            return None
+
+    def remove_session(self, cid):
+        try:
+            self.docker.call('container', 'rm', cid)
+        except observer.InspectionError:
+            if self.session_raw(cid) is not None:
+                raise
+
     def stop(self, sessions=False):
         if not self.record:
             self.observation(); return {'name': self.name, 'stopped': True}
@@ -421,11 +437,14 @@ class Environment:
         self.marker(False)
         session_results = []
         for r in active:
-            self.docker.call('container', 'stop', '--time', '30', r['id'])
-            raw = self.docker.inspect('container', [r['id']])[0]
-            require(not raw['State']['Running'], 'session failed to stop; services preserved')
-            session_results.append({'name': r['name'], 'exit_code': raw['State']['ExitCode'], 'grace_seconds': 30})
-            self.docker.call('container', 'rm', r['id'])
+            try:
+                self.docker.call('container', 'stop', '--time', '30', r['id'])
+            except observer.InspectionError:
+                if self.session_raw(r['id']) is not None: raise
+            raw = self.session_raw(r['id'])
+            require(raw is None or not raw['State']['Running'], 'session failed to stop; services preserved')
+            session_results.append({'name': r['name'], 'exit_code': raw['State']['ExitCode'] if raw else None, 'grace_seconds': 30})
+            if raw is not None: self.remove_session(r['id'])
         for r in reversed(observed['resources']):
             if r['kind'] == 'container' and r['status'] == 'running': self.docker.call('container', 'stop', '--time', '30', r['id'])
         found = {(r['kind'], r['name']) for r in observed['resources']}

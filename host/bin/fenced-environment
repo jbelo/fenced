@@ -69,19 +69,22 @@ def main(argv=None):
                     # No attachment race on closed/non-interactive stdin: follow logs
                     # and wait for the explicit command to finish, then propagate exit.
                     subprocess.run(['docker', '--context', instance.docker.context, 'logs', '--follow', cid], check=False)
-                    code = int(instance.docker.call('container', 'wait', cid))
-                    instance.docker.call('container', 'rm', cid)
+                    try: code = int(instance.docker.call('container', 'wait', cid))
+                    except fenced_observe.InspectionError:
+                        if instance.session_raw(cid) is not None: raise
+                        code = 0  # Explicit stop removed the session; no exit status remains.
+                    instance.remove_session(cid)
                     return code
-                raw = instance.docker.inspect('container', [cid])[0]
+                raw = instance.session_raw(cid)
+                if raw is None: return 0
                 if raw['State']['Running']:
                     attached = subprocess.run(['docker', '--context', instance.docker.context, 'attach', cid], check=False)
                 else:
                     subprocess.run(['docker', '--context', instance.docker.context, 'logs', cid], check=False)
-                try: raw = instance.docker.inspect('container', [cid])[0]
-                except fenced_observe.InspectionError:
-                    return attached.returncode if 'attached' in locals() else 0
+                raw = instance.session_raw(cid)
+                if raw is None: return 0
                 if not raw['State']['Running']:
-                    instance.docker.call('container', 'rm', cid)
+                    instance.remove_session(cid)
                     return raw['State']['ExitCode']
                 return 0
         print(json.dumps(result, indent=2)); return 0

@@ -188,6 +188,40 @@ class EnvironmentTests(unittest.TestCase):
         proxy=next(v for (k,n),v in self.docker.objects.items() if k=='container')
         self.assertEqual(proxy['Id'],cid);self.assertEqual(len(proxy['NetworkSettings']['Networks']),2)
 
+    def test_stop_sessions_tolerates_shell_removal_but_not_inspection_failure(self):
+        self.proxy();self.execute('create');session=self.execute('session',command='sleep 40')
+        call=self.docker.call;inspect=self.docker.inspect
+        def racing_call(kind, action, *args, **kw):
+            result=call(kind,action,*args,**kw)
+            if action=='stop' and args[-1]==session['id']:
+                call('container','rm',session['id'])
+            return result
+        def missing_inspect(kind, names):
+            try:return inspect(kind,names)
+            except StopIteration:raise o.InspectionError('removed by shell')
+        with patch.object(self.docker,'call',side_effect=racing_call),patch.object(self.docker,'inspect',side_effect=missing_inspect):
+            result=self.execute('stop',sessions=True)
+        self.assertIsNone(result['sessions'][0]['exit_code'])
+        self.assertFalse(any(v.get('State',{}).get('Running') for v in self.docker.objects.values()))
+        instance=self.instance()
+        with patch.object(self.docker,'inspect',side_effect=o.InspectionError('failed')),patch.object(self.docker,'scan',side_effect=o.InspectionError('failed')):
+            with self.assertRaises(o.InspectionError):instance.session_raw(session['id'])
+
+    def test_shell_tolerates_stop_removing_exact_session(self):
+        cli=importlib.machinery.SourceFileLoader('environment_cli_race',str(Path(__file__).resolve().parents[1]/'bin/fenced-environment')).load_module()
+        self.execute('create');instance=self.instance();call=self.docker.call;inspect=self.docker.inspect
+        def logs(args,**kw):
+            cid=args[-1];call('container','stop',cid);call('container','rm',cid)
+            return subprocess.CompletedProcess(args,0)
+        def missing_call(*args,**kw):
+            try:return call(*args,**kw)
+            except StopIteration:raise o.InspectionError('removed by stop')
+        def missing_inspect(*args):
+            try:return inspect(*args)
+            except StopIteration:raise o.InspectionError('removed by stop')
+        with patch.object(cli.env,'Environment',return_value=instance),patch.object(cli.subprocess,'run',side_effect=logs),patch.object(self.docker,'call',side_effect=missing_call),patch.object(self.docker,'inspect',side_effect=missing_inspect):
+            self.assertEqual(cli.main(['shell','--manifest',str(self.path),'--','sleep','40']),0)
+
     def test_explicit_cli_command_waits_and_propagates_exit(self):
         cli=importlib.machinery.SourceFileLoader('environment_cli',str(Path(__file__).resolve().parents[1]/'bin/fenced-environment')).load_module()
         self.execute('create')
