@@ -1,5 +1,6 @@
 """Additive live planning, with no state writes or Docker resource mutations."""
 from pathlib import Path
+from contextlib import ExitStack
 
 import fenced_model as model
 import fenced_observe as observe
@@ -28,8 +29,15 @@ def plan(filename, writable=(), pool_directory=None, session=None, docker=None):
     filename = Path(filename)
     directory = Path.home() / '.local/state/fenced/environments' / filename.stem
     roots = model.workspace_boundaries(writable=writable, selected=filename)
-    with state.environment_lock(directory, roots):
+    with state.environment_lock(directory, roots), ExitStack() as locks:
         manifest, snapshot, pools = _inputs(filename, writable, pool_directory, directory)
+        pool_root = Path(pool_directory) if pool_directory else Path.home() / '.local/state/fenced/pools'
+        names = {v[7:] for v in manifest['storage'].values() if v.startswith('shared:')}
+        if snapshot['record']: names.update(snapshot['record'].get('pools', []))
+        for name in sorted(names):
+            locks.enter_context(state.environment_lock(pool_root / '.locks' / name, roots))
+        if (manifest, snapshot, pools) != _inputs(filename, writable, pool_directory, directory):
+            raise state.Changed('pool inputs changed while taking locks; retry')
         if session is not None:
             model.identifier(session)
         runtime, observed, sessions, conflicts, warnings = observe.observe(filename.stem, manifest, snapshot, pools, docker)
@@ -44,6 +52,9 @@ def plan(filename, writable=(), pool_directory=None, session=None, docker=None):
                 for resource in snapshot['record']['resources']:
                     if (resource['kind'], resource['name']) not in actual:
                         conflicts.append(resource['name'] + ': recorded resource absent; recovery required')
+        for name in sorted(names):
+            if state.read_json(pool_root / (name + '.operation.json'), roots):
+                conflicts.append('pending pool operation: ' + name + '; recovery required')
         if snapshot['operation']:
             conflicts.append('pending ' + snapshot['operation']['verb'] + ' operation; recovery required')
         result = {'version': 1, 'name': filename.stem, 'runtime': runtime, 'complete': True,

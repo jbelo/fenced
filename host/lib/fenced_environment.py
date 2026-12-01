@@ -15,6 +15,7 @@ import uuid
 import fenced_model as m
 import fenced_state as state
 import fenced_observe as observer
+import fenced_pools as pools
 
 
 class Conflict(Exception):
@@ -163,6 +164,7 @@ class Environment:
         self.snapshot = None
         self.runtime = None
         self.images = {}
+        self.pools = {}
         self.adapters = capability_adapters(self)
 
     @contextmanager
@@ -170,7 +172,12 @@ class Environment:
         if creating: private_directory(self.directory, self.roots)
         with state.environment_lock(self.directory, self.roots):
             self.reload()
-            yield self
+            names = pools.references(self.manifest)
+            if self.record: names.update(self.record.get('pools', []))
+            if self.snapshot['operation']: names.update(pools.references(self.snapshot['operation']['target_manifest']))
+            with pools.locks(names, self.roots):
+                self.pools = pools.load(names, self.roots)
+                yield self
 
     def reload(self):
         current = m.load_manifest(self.filename)
@@ -192,8 +199,9 @@ class Environment:
                               'daemon_id': self.runtime['daemon_id'], 'started': started})
 
     def supported(self):
-        require(all(v == 'private' for v in self.manifest['storage'].values()),
-                'shared pools are not executable in this slice; use private storage')
+        for pool in self.pools.values():
+            require(pool['runtime'] == self.manifest['runtime'], 'pool runtime mismatch')
+            pools.inventory(pool, self.docker)
         for key in self.manifest['capabilities']:
             require(key in self.adapters, 'capability execution unavailable: ' + key + ' requires its lifecycle adapter')
             self.adapters[key].preflight()
@@ -209,9 +217,9 @@ class Environment:
         if self.manifest['egress']['mode'] == 'proxy': self.images['egress'] = self.docker.image(self.manifest['egress']['image'])
 
     def observation(self, permit_pending=False):
-        runtime, observed, sessions, conflicts, warnings = observer.observe(self.name, self.manifest, self.snapshot, {}, self.docker)
+        runtime, observed, sessions, conflicts, warnings = observer.observe(self.name, self.manifest, self.snapshot, self.pools, self.docker)
         require(observed is not None and not conflicts, '; '.join(conflicts) or 'incomplete ownership observation')
-        plan = m.plan(self.name, self.manifest, self.record, observed)
+        plan = m.plan(self.name, self.manifest, self.record, observed, pool_registry=self.pools)
         require(not plan['conflicts'], '; '.join(plan['conflicts']))
         if not permit_pending: require(not self.snapshot['operation'], 'pending operation; resume its create/delete command before proceeding')
         return observed, sessions, plan
@@ -233,6 +241,9 @@ class Environment:
         return rid
 
     def resource(self, role):
+        mode = self.manifest['storage'].get(role, 'private')
+        if mode.startswith('shared:'):
+            return next(r for r in self.pools[mode[7:]]['resources'] if r['role'] == 'pool-' + role)
         return next(r for r in self.record['resources'] if r['role'] == role)
 
     def check_config(self):
@@ -267,7 +278,7 @@ class Environment:
     def create(self, credentials=None):
         self.preflight()
         raw = self.docker.scan()
-        desired = m.desired(self.name, self.manifest)
+        desired = [r for r in m.desired(self.name, self.manifest) if r['owner'] == 'environment']
         if self.record:
             require(not any(c['class'] == 'new-environment-required' for c in m.changes(self.record['manifest'], self.manifest)),
                     'identity-breaking manifest change; create a new environment')
@@ -276,7 +287,7 @@ class Environment:
             targets = {(r['kind'], r['name']) for r in desired}
             require(not any((r['kind'], r['name']) in targets for r in raw), 'foreign resource name collision; no resources adopted')
             self.save('record', {'version': 1, 'name': self.name, 'environment_id': str(uuid.uuid4()),
-                                 'manifest': self.manifest, 'resources': []})
+                                 'manifest': self.manifest, 'resources': [], 'pools': sorted(pools.references(self.manifest))})
             self.marker(False)
         journal = self.snapshot['operation']
         if journal:
@@ -502,11 +513,13 @@ class Environment:
         self.check_config()
         for key in self.manifest['capabilities']: self.adapters[key].attach()
         # Initialize only empty newly created private volumes; never recursively chown data.
-        token = self.record['environment_id']
+        tokens = [(path, self.record['environment_id'] if self.manifest['storage'][role] == 'private'
+                   else self.pools[self.manifest['storage'][role][7:]]['pool_id'])
+                  for role, path in (('agenthome', '/home/agent'), ('gomodcache', '/go/pkg/mod'))]
         script = 'set -eu; ' + '; '.join(
             f'if [ -e {v}/.fenced-owner ]; then test "$(cat {v}/.fenced-owner)" = {token}; '
             f'else test -z "$(ls -A {v})"; printf %s {token} > {v}/.fenced-owner; '
-            f'chown {os.getuid()}:{os.getgid()} {v}; fi' for v in ('/home/agent', '/go/pkg/mod'))
+            f'chown {os.getuid()}:{os.getgid()} {v}; fi' for v, token in tokens)
         self.ephemeral(script, root=True, volumes=True)
         tools = ['bash', 'curl', 'tmux'] + self.manifest['image']['tools']
         require(all(re.fullmatch(r'[a-zA-Z0-9_.+-]+', tool) for tool in tools), 'unsupported tool declaration for base environment')

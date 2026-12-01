@@ -244,3 +244,18 @@ create, then start or shell. Egress policy changes recreate the stopped proxy wh
 preserving private data and the internal network; new grants take effect on start.
 Runtime, storage ownership, workspace root and capability mode changes require a
 new environment. Create/start never pull missing images automatically.
+
+Shared storage is explicit:
+
+```sh
+fenced pool create devcache --context colima
+fenced pool list
+# Set storage.gomodcache: shared:devcache (and optionally storage.agenthome)
+# in a new environment manifest, then create/start that environment.
+fenced pool remove devcache
+```
+
+Remove refuses while any environment record (including retained data) references
+that pool, or while any Docker container mounts it. Purge referencing environments
+first. Pool creation/removal retries resume journaled identities; they never adopt
+an unrelated volume with the same name. Environment delete/purge leaves pools alone.

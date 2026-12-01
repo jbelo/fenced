@@ -1114,3 +1114,28 @@ The stable environment directory is not replaced or removed. Fresh create after
 completed purge allocates a new UUID. Gateway binding/request references are archived
 as `retired-<UUID>-gateway-*.json` for explicit provider retirement; provider resources
 remain external. Generated active policy/metadata is removed, not private workspace data.
+
+### Explicit pool commands
+
+`fenced pool create NAME --context CONTEXT` provisions both `pool-agenthome` and
+`pool-gomodcache` volumes, without starting an environment. `pool list` reads the
+independent registry without creating state; `pool remove NAME` removes an
+unreferenced pool. A retained environment still holds its references: purge all
+referencing environment records before removing a pool. Container mounts (including
+foreign containers) independently block removal. No force removal or name adoption.
+
+Registry: `~/.local/state/fenced/pools/NAME.json`; recoverable create/remove intent:
+`NAME.operation.json`. Both volume UUIDs are durably allocated before creation.
+Retries require exact pool UUID, volume UUID, creation label, role and derived name.
+Missing registered volumes without a pending operation require operator assessment.
+Environment records contain pool names, never pool-owned resources. Environment
+purge cannot remove pool volumes. Shared home/cache initialization uses the pool
+UUID, allowing multiple environments to use the same initialized data.
+
+Stable per-pool directory locks live under `pools/.locks/NAME/`; acquire environment
+lock first, then pool locks in sorted order. Pool removal takes only its pool lock
+and checks all protected environment records and pending operations for references.
+Observation takes existing locks without creating directories. Busy exits 4.
+Pool registry mode checks are identical offline and live: operator-owned regular
+files, outside workspace mounts, not group/world writable; executor journals are
+0600. Pools and environment state must belong to this operator on this host.
