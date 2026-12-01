@@ -80,7 +80,9 @@ class Adapter:
                            if not any(n.version == 4 and n.overlaps(ipaddress.ip_network(f'10.246.{i}.0/24')) for n in used)), None)
             require(subnet is not None, 'no free FoundationDB internal subnet')
             occupied = {str(subnet[1])}
-        address = next((str(subnet[i]) for i in range(2, min(subnet.num_addresses-1, 200)) if str(subnet[i]) not in occupied), None)
+        # Leave the low dynamic-IP range to the proxy/probes and the last usable
+        # address to an external adapter such as the gateway.
+        address = next((str(subnet[i]) for i in range(subnet.num_addresses-3, max(1, subnet.num_addresses-259), -1) if str(subnet[i]) not in occupied), None)
         require(address is not None, 'no free FoundationDB internal address')
         value = dict(version=1, environment_id=self.env.record['environment_id'], volume_id=step['creation_id'],
                      cluster_id=str(uuid.uuid4()), subnet=str(subnet), address=address, initialized=False, initialization_attempted=False, server_version=self.config()['version'])
@@ -163,7 +165,7 @@ exec fdbserver -p {v['address']}:4500 -l 0.0.0.0:4500 -C {DATA}/fdb.cluster -d {
         self.tools_verified = True
 
     def session_environment(self): return ['FDB_CLUSTER_FILE=' + CLIENT]
-    def session_setup(self): return 'umask 077; printf \'%s\\n\' ' + shlex.quote(self.connection()) + ' > ' + CLIENT + '; export FDB_CLUSTER_FILE=' + CLIENT + '; '
+    def session_setup(self): return 'umask 077; printf \'%s\\n\' ' + shlex.quote(self.connection()) + ' > ' + CLIENT + ' || exit 1; export FDB_CLUSTER_FILE=' + CLIENT + '; '
 
     def cli(self, command):
         return self.env.ephemeral(self.session_setup() + 'fdbcli -C ' + CLIENT + ' --no-status --timeout 30 --exec ' + shlex.quote(command) + (' || true' if command == 'status json' else ''), network=self.env.resource('internal')['name'])
