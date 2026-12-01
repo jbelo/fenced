@@ -252,7 +252,7 @@ Shared storage is explicit:
 ```sh
 fenced pool create devcache --context colima
 fenced pool list
-# Set storage.gomodcache: shared:devcache (and optionally storage.agenthome)
+# Set storage.gomodcache: shared:devcache; agenthome must remain private
 # in a new environment manifest, then create/start that environment.
 fenced pool remove devcache
 ```
@@ -265,3 +265,7 @@ an unrelated volume with the same name. Environment delete/purge leaves pools al
 Gateway-enabled delete also retains its detached, empty internal network, preserving
 its enrollment for create/start. Purge removes that network. Foreign endpoints or
 stopped container references prevent retention/reuse until explicitly released.
+
+Pools contain only Go module cache data. Shared `agenthome` is refused: sharing a
+home would let one environment plant rc files or tools that execute in another.
+Each environment keeps its own private home and startup configuration.

@@ -191,6 +191,7 @@ def normalize(value, filename, writable=(), descriptors=None, snapshot=False):
     image(p['image']['reference'])
     p['image']['tools'] = strings(p['image']['tools'])
     fields(p['storage'], ('agenthome', 'gomodcache'))
+    require(p['storage']['agenthome'] == 'private', 'agenthome must be private; shared startup files/tools cross environment boundaries')
     for mode in p['storage'].values():
         require(type(mode) is str and (mode == 'private' or mode.startswith('shared:')), 'storage must be private or shared:<pool>')
         if mode != 'private':
@@ -295,6 +296,7 @@ def resource_name(environment, role, session=None):
 
 
 def desired(environment, p, descriptors=None):
+    require(p['storage']['agenthome'] == 'private', 'agenthome must be private')
     descriptors = catalog() if descriptors is None else descriptors
     result = []
     def add(role, kind, dependencies=(), pool=None):
@@ -400,11 +402,11 @@ def plan(environment, manifest, record=None, observations=None, session=None, po
         fields(entry['runtime'], ('context',))
         name(entry['runtime']['context'])
         pools[pool] = identifier(entry['pool_id'])
-        require(type(entry['resources']) is list, 'pool resources must be a list')
+        require(type(entry['resources']) is list and len(entry['resources']) == 1, 'pool must contain exactly one cache volume')
         for item in entry['resources']:
             validate_resource(item)
             require(item['owner'] == 'pool:' + pool and item['kind'] == 'volume' and
-                    item['role'] in ('pool-agenthome', 'pool-gomodcache'), 'invalid pool resource ownership/role')
+                    item['role'] == 'pool-gomodcache', 'invalid pool resource ownership/role')
             require(item['name'] == resource_name(pool, item['role']), 'pool resource name/role mismatch')
             key = (item['kind'], item['name'])
             require(key not in pool_resources, 'duplicate pool resource')

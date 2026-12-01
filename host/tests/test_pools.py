@@ -22,19 +22,19 @@ class PoolTests(unittest.TestCase):
         return pools.execute(action, 'shared', 'default', self.docker)
 
     def share(self):
-        self.manifest['storage'] = dict(agenthome='shared:shared', gomodcache='shared:shared')
+        self.manifest['storage'] = dict(agenthome='private', gomodcache='shared:shared')
         self.path.write_text(json.dumps(self.manifest))
 
     def test_two_environments_retain_and_purge_leave_pool_and_references(self):
         self.pool();self.share();self.execute('create');self.execute('start')
         original=self.path;other=self.root/'other.yaml';other.write_bytes(original.read_bytes())
         self.path=other;self.execute('create');self.execute('start')
-        self.assertEqual(len([k for k in self.docker.objects if k[0]=='volume']),2)
+        self.assertEqual(len([k for k in self.docker.objects if k[0]=='volume']),3)
         with self.assertRaisesRegex(m.Error,'referenced'):self.pool('remove')
         self.execute('delete',purge=True);self.path=original;self.execute('delete')
         with self.assertRaisesRegex(m.Error,'referenced'):self.pool('remove')
         self.execute('create');self.execute('delete',purge=True)
-        self.assertEqual(len(self.docker.objects),2);self.pool('remove');self.assertEqual(self.docker.objects,{})
+        self.assertEqual(len(self.docker.objects),1);self.pool('remove');self.assertEqual(self.docker.objects,{})
 
     def test_no_implicit_provision_and_busy_lock(self):
         self.share()
@@ -46,7 +46,7 @@ class PoolTests(unittest.TestCase):
         self.execute('create')
 
     def test_create_and_remove_resume_after_effect_before_checkpoint(self):
-        self.docker.fail_after='pool-agenthome'
+        self.docker.fail_after='pool-gomodcache'
         with self.assertRaises(o.InspectionError):self.pool()
         saved=next(iter(self.docker.objects.values()))['Labels'].copy()
         self.pool();self.assertEqual(next(iter(self.docker.objects.values()))['Labels'],saved)
@@ -66,13 +66,21 @@ class PoolTests(unittest.TestCase):
         self.assertEqual(self.docker.objects,{})
 
     def test_completed_creation_loss_is_not_silently_recreated(self):
-        self.docker.fail_after='pool-gomodcache'
-        with self.assertRaises(o.InspectionError):self.pool()
-        first=next(k for k,v in self.docker.objects.items() if v['Labels']['io.fenced.role']=='pool-agenthome')
-        del self.docker.objects[first]
-        calls=len(self.docker.calls)
+        write=pools.write
+        def fail(path,value,roots=()):
+            if path.name=='shared.json':raise OSError('crash before registry publication')
+            return write(path,value,roots)
+        with patch.object(pools,'write',side_effect=fail):
+            with self.assertRaises(OSError):self.pool()
+        self.docker.objects.clear();calls=len(self.docker.calls)
         with self.assertRaisesRegex(m.Error,'completed'):self.pool()
         self.assertEqual(calls,len(self.docker.calls))
+
+    def test_shared_home_refused_before_any_docker_change(self):
+        self.manifest['storage']['agenthome']='shared:shared';self.path.write_text(json.dumps(self.manifest))
+        with self.assertRaisesRegex(m.Error,'agenthome must be private'):self.execute('create')
+        self.assertEqual(self.docker.calls,[])
+        self.assertFalse((self.home/'.local/state/fenced').exists())
 
     def test_conflicts_missing_and_failed_inspection_cannot_remove(self):
         self.pool();raw=next(iter(self.docker.objects.values()));old=raw['Labels']['io.fenced.volume-id']

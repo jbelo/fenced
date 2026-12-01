@@ -19,8 +19,8 @@ def validate(value, name):
     m.fields(value, ('version', 'name', 'pool_id', 'runtime', 'resources'))
     m.require(value['version'] == 1 and value['name'] == name, 'invalid pool registry')
     m.identifier(value['pool_id']); m.fields(value['runtime'], ('context',)); m.name(value['runtime']['context'])
-    m.require(type(value['resources']) is list and len(value['resources']) == 2, 'pool requires both storage volumes')
-    m.require({r.get('role') for r in value['resources']} == {'pool-agenthome', 'pool-gomodcache'}, 'invalid pool roles')
+    m.require(type(value['resources']) is list and len(value['resources']) == 1, 'pool requires exactly one cache volume')
+    m.require({r.get('role') for r in value['resources']} == {'pool-gomodcache'}, 'invalid pool roles')
     for r in value['resources']:
         m.validate_resource(r)
         m.require(r['kind'] == 'volume' and r['owner'] == 'pool:' + name and r['name'] == m.resource_name(name, r['role']), 'invalid pool resource')
@@ -140,7 +140,7 @@ def execute(action, name=None, context=None, docker=None):
             m.require(context is not None, 'pool create requires --context'); m.name(context)
             record = {'version': 1, 'name': name, 'pool_id': str(uuid.uuid4()), 'runtime': {'context': context},
                       'resources': [dict(kind='volume', role='pool-' + role, name=m.resource_name(name, 'pool-' + role),
-                                        owner='pool:' + name, id=str(uuid.uuid4())) for role in ('agenthome', 'gomodcache')]}
+                                        owner='pool:' + name, id=str(uuid.uuid4())) for role in ('gomodcache',)]}
         docker = docker or e.Docker(context)
         m.require(docker.context == context, 'pool Docker context mismatch')
         found = inventory(record, docker, missing=bool(journal) or not path.exists())

@@ -155,7 +155,7 @@ class ModelTests(unittest.TestCase):
     def test_change_classification_and_sharing(self):
         p = self.load()
         for key, value, expected in [('runtime', {'context': 'other'}, 'new-environment-required'),
-                                      ('storage', {'agenthome': 'shared:team', 'gomodcache': 'private'}, 'new-environment-required'),
+                                      ('storage', {'agenthome': 'private', 'gomodcache': 'shared:team'}, 'new-environment-required'),
                                       ('image', {'reference': 'other', 'tools': []}, 'in-place'),
                                       ('egress', {'mode': 'proxy'}, 'in-place')]:
             after = copy.deepcopy(p); after[key] = value

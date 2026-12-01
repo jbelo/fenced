@@ -266,7 +266,8 @@ All top-level fields are required:
 | `workspace.writable` | List of existing subdirectories, relative to root or absolute; canonical escapes and whole-root writes rejected; empty is allowed |
 | `image.reference` | Agent image tag/digest; images are always shared |
 | `image.tools` | Unique tool declarations; required capability tools must be present |
-| `storage.agenthome`, `storage.gomodcache` | `private` or `shared:<pool-name>` |
+| `storage.agenthome` | `private` only |
+| `storage.gomodcache` | `private` or `shared:<pool-name>` |
 | `egress` | Required restrictive baseline, described below |
 | `capabilities` | Mapping of supported capability IDs to mode/configuration; empty is allowed |
 
@@ -339,10 +340,11 @@ external service readiness. Other capabilities fail explicitly until described.
 
 Containers, networks and writable volumes are private by default. Services and
 networks cannot be shared; use external capability references. Images are shared.
-Home and cache pooling requires `shared:<name>`. Home sharing also shares credentials
-inside that home; it is never automatic. Pool names derive separate volume roles
-(`pool-agenthome`, `pool-gomodcache`); different environments explicitly selecting
-the same role/pool resolve the same volume name. Pools have independent UUIDs and
+Only Go module caches may use `shared:<name>`. Agent homes must stay private: a
+shared home lets one environment plant shell startup files or executable tools that
+run in another environment. Pool names derive the separate `pool-gomodcache` volume
+role; environments explicitly selecting the same pool resolve the same cache volume.
+Pools have independent UUIDs and
 managed records. An environment only references them and must never delete them,
 even during environment purge. Pool creation/retirement is separate explicit work.
 
@@ -359,7 +361,7 @@ Independent pool records are read from `~/.local/state/fenced/pools/<name>.json`
 (or an explicit `--pool-directory`). Each record contains `version: 1`, `name`,
 `pool_id` (canonical UUID), `runtime: {context: ...}` and `resources`. Pool resources
 use the same resource fields, but require `owner: pool:<name>`, `kind: volume`,
-and role `pool-agenthome` or `pool-gomodcache`. Names must match the deterministic
+and exactly one resource with role `pool-gomodcache`. Names must match the deterministic
 pool/role naming rule; IDs identify physical volumes. The registry's runtime must
 match the consuming environment. The pool's owner provisions and maintains these
 protected records separately from any environment.
@@ -1124,20 +1126,18 @@ remain external. Generated active policy/metadata is removed, not private worksp
 
 ### Explicit pool commands
 
-`fenced pool create NAME --context CONTEXT` provisions both `pool-agenthome` and
-`pool-gomodcache` volumes, without starting an environment. `pool list` reads the
+`fenced pool create NAME --context CONTEXT` provisions one `pool-gomodcache` volume, without starting an environment. `pool list` reads the
 independent registry without creating state; `pool remove NAME` removes an
 unreferenced pool. A retained environment still holds its references: purge all
 referencing environment records before removing a pool. Container mounts (including
 foreign containers) independently block removal. No force removal or name adoption.
 
 Registry: `~/.local/state/fenced/pools/NAME.json`; recoverable create/remove intent:
-`NAME.operation.json`. Both volume UUIDs are durably allocated before creation.
+`NAME.operation.json`. The cache volume UUID is durably allocated before creation.
 Retries require exact pool UUID, volume UUID, creation label, role and derived name.
 Missing registered volumes without a pending operation require operator assessment.
 Environment records contain pool names, never pool-owned resources. Environment
-purge cannot remove pool volumes. Shared home/cache initialization uses the pool
-UUID, allowing multiple environments to use the same initialized data.
+purge cannot remove pool volumes. Shared cache initialization uses the pool UUID, allowing multiple environments to use the same initialized cache. Private homes always use their environment UUID.
 
 Stable per-pool directory locks live under `pools/.locks/NAME/`; acquire environment
 lock first, then pool locks in sorted order. Pool removal takes only its pool lock
