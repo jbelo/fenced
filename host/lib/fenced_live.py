@@ -16,7 +16,7 @@ def _inputs(filename, writable, pool_directory, directory):
     pool_root = Path(pool_directory) if pool_directory else Path.home() / '.local/state/fenced/pools'
     pools = {}
     for name in sorted(names):
-        value = state.read_json(pool_root / (model.name(name) + '.json'), roots)
+        value = state.read_json(pool_root / (model.name(name) + '.json'), roots, pool=True)
         if value is not None:
             pools[name] = value
     # Validate all registry/record inputs before contacting Docker.

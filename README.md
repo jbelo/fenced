@@ -162,3 +162,25 @@ workspace setup. Each extra documents its configuration and prerequisites.
 - [Harness launcher reference](HARNESS.md): Make setup, mount options, tmux,
   agent context, Pi maintenance, and proxy operations
 - [Optional extras](extras/README.md)
+
+## Manifest environments
+
+The manifest declares desired setup, the environment owns reusable resources, and
+a session runs an agent inside it. The base manifest lifecycle is available alongside
+legacy profiles. For example (use existing native images and a protected manifest):
+
+```sh
+fenced init --env dev --workspace /path/to/workspace --writable stories \
+  --context colima --image go-agent:latest --proxy-image go-agent-egress-proxy-image:latest \
+  --allow example.com --without-gateway
+fenced create --env dev       # resources created; services stopped
+fenced shell --env dev --story feature-a  # auto-start, then story-scoped session
+fenced stop --env dev         # refuses active sessions
+fenced stop --env dev --sessions  # explicitly terminate sessions, keep data
+```
+
+Bare `fenced init` still initializes legacy profiles; bare `fenced shell` and
+`fenced host-shell` open host tools. Explicit manifest selection prevents accidental
+reinterpretation. Gateway/capability executors, pools, deletion and migration are
+not enabled in this slice. See [the host contract](host/SPEC.md#manifest-executor-slice-3)
+for supported behavior and [installation](host/INSTALL.md) for prerequisites.

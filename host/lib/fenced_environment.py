@@ -1,0 +1,491 @@
+"""Manifest lifecycle executor. Legacy profile execution remains in fenced-harness."""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shlex
+import subprocess
+import tempfile
+import time
+import uuid
+
+import fenced_model as m
+import fenced_state as state
+import fenced_observe as observer
+
+
+class Conflict(Exception):
+    pass
+
+
+def require(ok, message):
+    if not ok:
+        raise Conflict(message)
+
+
+def atomic(path, value):
+    """Durable protected state update; never follow an existing unsafe target."""
+    path = Path(path)
+    state.check_path(path)
+    fd, temporary = tempfile.mkstemp(prefix='.fenced-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'w') as stream:
+            stream.write(value if isinstance(value, str) else json.dumps(value, sort_keys=True, indent=2) + '\n')
+            stream.flush(); os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY)
+        try: os.fsync(directory)
+        finally: os.close(directory)
+    finally:
+        if os.path.exists(temporary): os.unlink(temporary)
+
+
+def private_directory(path, roots):
+    state.check_path(path, roots, directory=True)
+    Path(path).mkdir(parents=True, mode=0o700, exist_ok=True)
+    state.check_path(path, roots, directory=True)
+
+
+def generate(args):
+    m.require(bool(args.env) != bool(args.manifest), 'init requires explicit --env NEW or --manifest PATH')
+    path = Path(args.manifest).absolute() if args.manifest else Path.home() / '.config/fenced/environments' / (m.name(args.env) + '.yaml')
+    m.require(path.suffix == '.yaml', 'manifest filename must end in .yaml')
+    m.name(path.stem)
+    m.require(args.workspace and args.image and args.context, 'init requires --workspace, --image and --context')
+    root = Path(args.workspace).resolve(strict=True)
+    m.require(root.is_dir(), 'workspace must be a directory')
+    mode = args.egress or 'proxy'
+    capabilities = {}
+    if not args.without_gateway:
+        m.require(args.gateway_endpoint, 'provide --gateway-endpoint or explicitly --without-gateway')
+        capabilities['gateway'] = {'mode': 'external', 'endpoint': args.gateway_endpoint}
+    egress = {'mode': mode}
+    if mode == 'proxy':
+        m.require(args.proxy_image, 'proxy mode requires --proxy-image')
+        egress.update(image=args.proxy_image, allow=args.allow or [], tcp=[])
+    else:
+        m.require(not args.allow and not args.proxy_image, 'none egress cannot use proxy options')
+    value = {'version': 1, 'runtime': {'context': args.context},
+             'workspace': {'root': str(root), 'writable': args.writable or []},
+             'image': {'reference': args.image, 'tools': ['agentctl'] if capabilities else []},
+             'storage': {'agenthome': 'private', 'gomodcache': 'private'},
+             'egress': egress, 'capabilities': capabilities}
+    roots = m.workspace_boundaries(writable=[root])
+    # Validate outside the workspace; temporary file is not a registered manifest.
+    for boundary in roots:
+        m.require(not m.within(path.resolve(), Path(boundary).resolve()), 'manifest must be outside agent workspaces')
+    if path.exists() or path.is_symlink(): raise Conflict('manifest already exists; init never overwrites it')
+    state.check_path(path, roots)
+    path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix='.fenced-init-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'w') as stream:
+            json.dump(value, stream, indent=2); stream.write('\n'); stream.flush(); os.fsync(stream.fileno())
+        m.normalize(value, temporary, roots)
+        # JSON is a valid YAML document. Exclusive link publishes without replacement.
+        try: os.link(temporary, path)
+        except FileExistsError as exc: raise Conflict('manifest already exists; init never overwrites it') from exc
+        os.unlink(temporary)
+        parent_fd = os.open(path.parent, os.O_RDONLY)
+        try: os.fsync(parent_fd)
+        finally: os.close(parent_fd)
+        return {'manifest': str(path), 'name': path.stem, 'created': True}
+    finally:
+        if os.path.exists(temporary): os.unlink(temporary)
+
+
+def squid_policy(manifest):
+    egress = manifest['egress']
+    m.require(egress['mode'] == 'proxy', 'proxy policy requires proxy mode')
+    lines = ['http_port 3128', 'cache_effective_user proxy', 'acl web_ports port 80 443',
+             'acl CONNECT method CONNECT', 'cache deny all', 'access_log stdio:/var/log/squid/access.log',
+             'cache_log stdio:/var/log/squid/cache.log', 'pid_filename /run/squid/squid.pid', 'coredump_dir /tmp',
+             'via off', 'forwarded_for delete']
+    if egress['allow']:
+        lines += ['acl permitted dstdomain ' + ' '.join(egress['allow']), 'http_access allow permitted web_ports']
+    for i, forward in enumerate(egress['tcp']):
+        lines += [f'acl tcp_host_{i} dstdomain {forward["host"]}', f'acl tcp_port_{i} port {forward["port"]}',
+                  f'http_access allow CONNECT tcp_host_{i} tcp_port_{i}']
+    return '\n'.join([*lines, 'http_access deny all', ''])
+
+
+class Docker(observer.Docker):
+    def call(self, *args, capture=True, input=None):
+        try:
+            result = subprocess.run(['docker', '--context', self.context, *args], input=input,
+                                    text=True, capture_output=capture, timeout=120 if capture else None)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise observer.InspectionError('Docker operation failed or timed out; inspect state before retry') from exc
+        if result.returncode:
+            raise observer.InspectionError('Docker operation failed: ' + args[0] + '; inspect owned resources before retry')
+        return result.stdout.strip() if capture else result.returncode
+
+    def inspect(self, kind, names):
+        return self.run(kind, 'inspect', *names) if names else []
+
+    def image(self, reference):
+        result = self.run('image', 'inspect', reference)
+        require(type(result) is list and len(result) == 1, 'image missing; acquire it explicitly')
+        value = result[0]
+        arch = {'aarch64': 'arm64', 'x86_64': 'amd64'}.get(platform.machine(), platform.machine())
+        require(value.get('Architecture') == arch and value.get('Os') == 'linux', 'image architecture does not match host')
+        require(re.fullmatch('sha256:[0-9a-f]{64}', value.get('Id', '')), 'image must resolve to immutable ID')
+        return value['Id']
+
+
+class Environment:
+    def __init__(self, filename, docker=None):
+        self.filename = Path(filename)
+        self.name = self.filename.stem
+        self.manifest = m.load_manifest(self.filename)
+        self.roots = m.workspace_boundaries(selected=self.filename)
+        self.directory = Path.home() / '.local/state/fenced/environments' / self.name
+        self.docker = docker or Docker(self.manifest['runtime']['context'])
+        self.snapshot = None
+        self.runtime = None
+        self.images = {}
+
+    @contextmanager
+    def locked(self, creating=False):
+        if creating: private_directory(self.directory, self.roots)
+        with state.environment_lock(self.directory, self.roots):
+            self.reload()
+            yield self
+
+    def reload(self):
+        current = m.load_manifest(self.filename)
+        require(current == self.manifest, 'manifest changed during operation; retry')
+        self.snapshot, self.roots = state.load(self.directory, self.filename, self.manifest, self.roots)
+        self.runtime = self.docker.runtime()
+
+    @property
+    def record(self): return self.snapshot['record']
+
+    def save(self, key, value):
+        state.check_path(self.directory, self.roots, directory=True)
+        atomic(self.directory / {'record': 'record.json', 'runtime': 'runtime.json', 'operation': 'operation.json'}[key], value)
+        self.snapshot[key] = value
+
+    def marker(self, started):
+        require(self.record is not None, 'environment absent; run create first')
+        self.save('runtime', {'version': 1, 'environment_id': self.record['environment_id'],
+                              'daemon_id': self.runtime['daemon_id'], 'started': started})
+
+    def supported(self):
+        require(all(v == 'private' for v in self.manifest['storage'].values()),
+                'shared pools are not executable in this slice; use private storage')
+        require(not self.manifest['capabilities'],
+                'capability execution unavailable: gateway helper agreement pending; other capabilities require their lifecycle adapter')
+
+    def preflight(self):
+        self.supported()
+        require(',' not in str(self.directory) and ',' not in self.manifest['workspace']['root'], 'Docker mount paths cannot contain commas')
+        info = self.docker.run('info', '--format', '{{json .}}')
+        arch = {'aarch64': 'arm64', 'x86_64': 'amd64'}.get(platform.machine(), platform.machine())
+        daemon_arch = {'aarch64': 'arm64', 'x86_64': 'amd64'}.get(info.get('Architecture'), info.get('Architecture'))
+        require(info.get('OSType') == 'linux' and daemon_arch == arch, 'daemon architecture does not match host')
+        self.images['agent'] = self.docker.image(self.manifest['image']['reference'])
+        if self.manifest['egress']['mode'] == 'proxy': self.images['egress'] = self.docker.image(self.manifest['egress']['image'])
+
+    def observation(self, permit_pending=False):
+        runtime, observed, sessions, conflicts, warnings = observer.observe(self.name, self.manifest, self.snapshot, {}, self.docker)
+        require(observed is not None and not conflicts, '; '.join(conflicts) or 'incomplete ownership observation')
+        plan = m.plan(self.name, self.manifest, self.record, observed)
+        require(not plan['conflicts'], '; '.join(plan['conflicts']))
+        if not permit_pending: require(not self.snapshot['operation'], 'pending create; retry create before proceeding')
+        return observed, sessions, plan
+
+    def labels(self, role, creation=None, session=None):
+        values = {'environment-id': self.record['environment_id'], 'role': role}
+        if creation:
+            values['creation-id'] = creation
+            if role in ('agenthome', 'gomodcache'): values['volume-id'] = creation
+        if session: values['session-id'] = session
+        return [v for k, value in values.items() for v in ('--label', observer.PREFIX + k + '=' + value)]
+
+    def record_resource(self, resource, raw):
+        labels = raw.get('Labels', {}) if resource['kind'] != 'container' else raw['Config']['Labels']
+        rid = labels[observer.PREFIX + 'volume-id'] if resource['kind'] == 'volume' else raw['Id']
+        item = {k: resource[k] for k in ('kind', 'name', 'role', 'owner')}; item['id'] = rid
+        self.record['resources'] = [r for r in self.record['resources'] if (r['kind'], r['name']) != (item['kind'], item['name'])] + [item]
+        self.save('record', self.record)
+        return rid
+
+    def resource(self, role):
+        return next(r for r in self.record['resources'] if r['role'] == role)
+
+    def check_config(self):
+        """Ownership is necessary but does not prove isolation/configuration."""
+        for kind in ('network', 'volume', 'container'):
+            resources = [r for r in self.record['resources'] if r['kind'] == kind]
+            for raw in self.docker.inspect(kind, [r['name'] for r in resources]):
+                name = raw['Name'].lstrip('/')
+                resource = next(r for r in resources if r['name'] == name)
+                if kind == 'network':
+                    require(raw['Driver'] == 'bridge' and raw['Internal'] == (resource['role'] == 'internal') and
+                            not raw.get('Options') and not raw.get('EnableIPv6'), 'network isolation/configuration changed')
+                elif kind == 'volume':
+                    require(raw['Driver'] == 'local' and not raw.get('Options'), 'volume driver/options changed')
+                else:
+                    hc = raw['HostConfig']
+                    require(raw['Image'] == self.images['egress'] and not hc['Privileged'] and
+                            not hc.get('PortBindings') and not hc.get('Binds') and not hc.get('Devices') and
+                            not hc.get('CapAdd') and not hc.get('ExtraHosts'), 'proxy container configuration changed')
+                    require(set(raw['NetworkSettings']['Networks']) == {self.resource('internal')['name'], self.resource('upstream')['name']},
+                            'proxy network attachments changed')
+                    mounts = raw['Mounts']
+                    require(len(mounts) == 1 and mounts[0]['Source'] == str(self.directory / 'squid.conf') and
+                            mounts[0]['Destination'] == '/etc/squid/squid.conf' and not mounts[0]['RW'], 'proxy policy mount changed')
+        if self.manifest['egress']['mode'] == 'proxy':
+            path = self.directory / 'squid.conf'; state.check_path(path, self.roots)
+            require(path.read_text() == squid_policy(self.manifest), 'generated proxy policy changed; refusing startup')
+
+    def create(self):
+        self.preflight()
+        raw = self.docker.scan()
+        desired = m.desired(self.name, self.manifest)
+        if self.record:
+            require(self.record['manifest'] == self.manifest,
+                    'manifest changes require stopped reconciliation, not implemented yet; use a new environment')
+        else:
+            # Check all name collisions before allocating identity.
+            targets = {(r['kind'], r['name']) for r in desired}
+            require(not any((r['kind'], r['name']) in targets for r in raw), 'foreign resource name collision; no resources adopted')
+            self.save('record', {'version': 1, 'name': self.name, 'environment_id': str(uuid.uuid4()),
+                                 'manifest': self.manifest, 'resources': []})
+            self.marker(False)
+        journal = self.snapshot['operation']
+        if journal:
+            require(journal['verb'] == 'create' and journal['target_digest'] == state.manifest_digest(self.manifest), 'different operation pending')
+        else:
+            self.observation()
+            present = {(r['kind'], r['name']) for r in raw}
+            for saved in self.record['resources']:
+                require((saved['kind'], saved['name']) in present, 'recorded resource missing; explicit recovery required')
+            saved_roles = {r['role'] for r in self.record['resources']}
+            if saved_roles == {r['role'] for r in desired}:
+                self.check_config()
+                return {'name': self.name, 'created': False}
+            journal = {'version': 1, 'environment_id': self.record['environment_id'], 'operation_id': str(uuid.uuid4()),
+                       'verb': 'create', 'target_manifest': self.manifest, 'target_digest': state.manifest_digest(self.manifest),
+                       'phase': 'pending', 'steps': [dict(action='create', role=r['role'], kind=r['kind'], name=r['name'],
+                         creation_id=str(uuid.uuid4()), prior_id=None, result_id=None, status='pending') for r in desired if r['role'] not in saved_roles]}
+            self.save('operation', journal)
+        if self.manifest['egress']['mode'] == 'proxy':
+            policy = self.directory / 'squid.conf'
+            if policy.exists():
+                state.check_path(policy, self.roots); require(policy.read_text() == squid_policy(self.manifest), 'proxy policy mismatch')
+            else: atomic(policy, squid_policy(self.manifest))
+        # Reconcile only exact journaled creations; unexpected labelled objects still block.
+        for step in journal['steps']:
+            resource = next(r for r in desired if r['role'] == step['role'])
+            raw = self.docker.scan()
+            self.guard_create(raw, desired, journal)
+            existing = next((r for r in raw if (r['kind'], r['name']) == (step['kind'], step['name'])), None)
+            if existing:
+                labels = existing['labels']
+                require(labels.get(observer.PREFIX + 'environment-id') == self.record['environment_id'] and
+                        labels.get(observer.PREFIX + 'role') == step['role'] and
+                        labels.get(observer.PREFIX + 'creation-id') == step['creation_id'], 'journal creation identity mismatch')
+                require(not step['result_id'] or step['result_id'] ==
+                        (labels.get(observer.PREFIX + 'volume-id') if step['kind'] == 'volume' else existing['docker_id']), 'physical identity changed')
+            else:
+                require(step['status'] != 'complete', 'completed resource disappeared; recovery required')
+                self.make_resource(resource, step['creation_id'])
+            inspected = self.docker.inspect(step['kind'], [step['name']])[0]
+            if step['role'] == 'egress':
+                networks = set(inspected['NetworkSettings']['Networks'])
+                internal, upstream = self.resource('internal')['name'], self.resource('upstream')['name']
+                require(upstream in networks and networks <= {internal, upstream}, 'unexpected proxy network attachment')
+                if internal not in networks:
+                    require(step['status'] == 'pending', 'completed proxy attachment changed')
+                    self.docker.call('network', 'connect', '--alias', 'fenced-proxy', internal, step['name'])
+                    inspected = self.docker.inspect(step['kind'], [step['name']])[0]
+            labels = inspected.get('Labels', {}) if step['kind'] != 'container' else inspected['Config']['Labels']
+            require(labels.get(observer.PREFIX + 'environment-id') == self.record['environment_id'] and
+                    labels.get(observer.PREFIX + 'role') == step['role'] and
+                    labels.get(observer.PREFIX + 'creation-id') == step['creation_id'], 'creation identity changed before recording')
+            step['result_id'] = self.record_resource(resource, inspected)
+            step['status'] = 'complete'; self.save('operation', journal)
+        self.observation(permit_pending=True)
+        self.check_config()
+        (self.directory / 'operation.json').unlink()
+        parent_fd = os.open(self.directory, os.O_RDONLY)
+        try: os.fsync(parent_fd)
+        finally: os.close(parent_fd)
+        self.snapshot['operation'] = None
+        return {'name': self.name, 'created': True}
+
+    def guard_create(self, raw, desired, journal):
+        """Reject every unrelated/conflicting object before resuming any side effect."""
+        targets = {(r['kind'], r['name']): r for r in desired}
+        recorded = {(r['kind'], r['name']): r for r in self.record['resources']}
+        steps = {(r['kind'], r['name']): r for r in journal['steps']}
+        actual = {(r['kind'], r['name']): r for r in raw}
+        for key, saved in recorded.items():
+            require(key in actual, 'recorded resource disappeared; explicit recovery required')
+            obj = actual[key]; labels = obj['labels']
+            rid = labels.get(observer.PREFIX + 'volume-id') if saved['kind'] == 'volume' else obj['docker_id']
+            require(rid == saved['id'] and labels.get(observer.PREFIX + 'environment-id') == self.record['environment_id'] and
+                    labels.get(observer.PREFIX + 'role') == saved['role'], 'recorded ownership/physical identity changed')
+        for key, obj in actual.items():
+            labels = obj['labels']
+            owned = labels.get(observer.PREFIX + 'environment-id') == self.record['environment_id']
+            if key not in targets and not owned: continue
+            if key in recorded: continue
+            if key in steps:
+                step = steps[key]
+                require(owned and labels.get(observer.PREFIX + 'role') == step['role'] and
+                        labels.get(observer.PREFIX + 'creation-id') == step['creation_id'], 'unowned journal target; refusing adoption')
+            elif owned and labels.get(observer.PREFIX + 'role') == 'session' and obj['kind'] == 'container':
+                session = labels.get(observer.PREFIX + 'session-id')
+                try: expected = m.resource_name(self.name, 'session', session)
+                except (ValueError, TypeError, AttributeError): expected = None
+                require(session and obj['name'] == expected, 'invalid session identity')
+            else: raise Conflict('unexpected environment resource or foreign name occupant')
+
+    def make_resource(self, resource, creation):
+        kind, role, name = resource['kind'], resource['role'], resource['name']
+        labels = self.labels(role, creation=creation)
+        if kind == 'network':
+            self.docker.call('network', 'create', '--driver', 'bridge', *(['--internal'] if role == 'internal' else []), *labels, name)
+        elif kind == 'volume': self.docker.call('volume', 'create', *labels, name)
+        else:
+            self.docker.call('container', 'create', '--name', name, *labels,
+                             '--network', self.resource('upstream')['name'], '--security-opt', 'no-new-privileges',
+                             '--mount', f'type=bind,src={self.directory / "squid.conf"},dst=/etc/squid/squid.conf,readonly',
+                             self.images['egress'])
+
+    def ephemeral(self, script, *, root=False, network=None, volumes=False):
+        uid = str(uuid.uuid4()); name = m.resource_name(self.name, 'session', uid)
+        args = ['container', 'create', '--name', name, *self.labels('session', session=uid),
+                '--network', network or 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+                '--tmpfs', '/tmp:rw,mode=1777', '--tmpfs', '/run:rw', '--user', '0' if root else f'{os.getuid()}:{os.getgid()}']
+        if root: args += ['--cap-add', 'CHOWN']
+        if volumes:
+            for role, destination in (('agenthome', '/home/agent'), ('gomodcache', '/go/pkg/mod')):
+                args += ['--mount', f'type=volume,src={self.resource(role)["name"]},dst={destination},volume-nocopy']
+        cid = self.docker.call(*args, '--entrypoint', '/bin/sh', self.images['agent'], '-ec', script)
+        try:
+            output = self.docker.call('container', 'start', '--attach', cid)
+            exit_code = self.docker.inspect('container', [cid])[0]['State']['ExitCode']
+            require(exit_code == 0, 'readiness/volume initialization probe failed')
+            return output
+        finally:
+            self.docker.call('container', 'rm', '--force', cid)
+
+    def ready(self):
+        self.check_config()
+        if self.manifest['egress']['mode'] == 'proxy':
+            proxy = self.resource('egress')
+            raw = self.docker.inspect('container', [proxy['name']])[0]
+            require(raw['State']['Running'], 'proxy is not running')
+            # Check actual agent path and a guaranteed denied target without external access.
+            self.ephemeral("command -v curl >/dev/null; for attempt in 1 2 3 4 5 6 7 8 9 10; do code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 -x http://fenced-proxy:3128 http://denied.invalid) || true; if [ \"$code\" = 403 ]; then exit 0; fi; sleep 1; done; exit 1",
+                           network=self.resource('internal')['name'])
+
+    def start(self):
+        require(self.record is not None, 'environment absent; run create first')
+        self.marker(False)
+        self.preflight()
+        observed, sessions, plan = self.observation()
+        require(self.record['manifest'] == self.manifest, 'manifest changed; reconcile with create before start')
+        expected = {(r['kind'], r['name']) for r in m.desired(self.name, self.manifest)}
+        require(expected <= {(r['kind'], r['name']) for r in observed['resources']}, 'environment incomplete or retained; run create/recovery first')
+        self.check_config()
+        # Initialize only empty newly created private volumes; never recursively chown data.
+        token = self.record['environment_id']
+        script = 'set -eu; ' + '; '.join(
+            f'if [ -e {v}/.fenced-owner ]; then test "$(cat {v}/.fenced-owner)" = {token}; '
+            f'else test -z "$(ls -A {v})"; printf %s {token} > {v}/.fenced-owner; '
+            f'chown {os.getuid()}:{os.getgid()} {v}; fi' for v in ('/home/agent', '/go/pkg/mod'))
+        self.ephemeral(script, root=True, volumes=True)
+        tools = ['bash', 'curl', 'tmux'] + self.manifest['image']['tools']
+        require(all(re.fullmatch(r'[a-zA-Z0-9_.+-]+', tool) for tool in tools), 'unsupported tool declaration for base environment')
+        self.ephemeral('; '.join('command -v ' + shlex.quote(tool) + ' >/dev/null' for tool in tools))
+        for r in observed['resources']:
+            if r['kind'] == 'container' and r['status'] != 'running': self.docker.call('container', 'start', r['id'])
+        self.ready()
+        self.marker(True)
+        return {'name': self.name, 'started': True}
+
+    def stop(self, sessions=False):
+        if not self.record:
+            self.observation(); return {'name': self.name, 'stopped': True}
+        observed, active, plan = self.observation(permit_pending=True)
+        active = [r for r in active if r['active']]
+        require(not active or sessions, 'active sessions: ' + ', '.join(r['name'] for r in active) +
+                f'; exit them or run fenced stop --env {self.name} --sessions (terminates agents/tmux)')
+        self.marker(False)
+        session_results = []
+        for r in active:
+            self.docker.call('container', 'stop', '--time', '30', r['id'])
+            raw = self.docker.inspect('container', [r['id']])[0]
+            require(not raw['State']['Running'], 'session failed to stop; services preserved')
+            session_results.append({'name': r['name'], 'exit_code': raw['State']['ExitCode'], 'grace_seconds': 30})
+            self.docker.call('container', 'rm', r['id'])
+        for r in reversed(observed['resources']):
+            if r['kind'] == 'container' and r['status'] == 'running': self.docker.call('container', 'stop', '--time', '30', r['id'])
+        found = {(r['kind'], r['name']) for r in observed['resources']}
+        missing = [r['name'] for r in self.record['resources'] if (r['kind'], r['name']) not in found]
+        require(not missing, 'verified survivors stopped; missing recorded resources still require recovery: ' + ', '.join(missing))
+        return {'name': self.name, 'stopped': True, 'sessions': session_results}
+
+    def session(self, story=None, command=None):
+        require(self.record is not None, 'environment absent; run create first')
+        root = Path(self.manifest['workspace']['root'])
+        writes = [root / w for w in self.manifest['workspace']['writable']]
+        selected = root
+        if story:
+            selected = ((root / 'stories' / story) if '/' not in story else Path(story)).resolve(strict=True)
+            require(selected.is_dir() and root / 'stories' in selected.parents and
+                    any(m.within(selected, w) for w in writes), 'story must be beneath stories and an allowed writable subtree')
+            writes = [selected]
+        self.preflight()
+        observed, sessions, plan = self.observation()
+        require(self.record['manifest'] == self.manifest, 'manifest changed; reconcile before launching')
+        expected = {(r['kind'], r['name']) for r in m.desired(self.name, self.manifest)}
+        require(expected <= {(r['kind'], r['name']) for r in observed['resources']},
+                'environment incomplete or retained; run create/recovery before shell')
+        marker = self.snapshot['runtime']
+        if not marker or not marker['started'] or plan['state'] == 'stopped':
+            self.start()
+        else:
+            try: self.ready()
+            except (Conflict, observer.InspectionError):
+                self.marker(False)
+                raise
+        uid = str(uuid.uuid4()); name = m.resource_name(self.name, 'session', uid)
+        args = ['container', 'create', '--name', name, *self.labels('session', session=uid),
+                '--interactive', '--tty', '--user', f'{os.getuid()}:{os.getgid()}', '--read-only', '--cap-drop', 'ALL',
+                '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:rw,mode=1777', '--tmpfs', '/run:rw',
+                '--network', self.resource('internal')['name'], '--mount', f'type=bind,src={root},dst=/workspace,readonly',
+                '--workdir', '/workspace/' + str(selected.relative_to(root)), '--env', 'HOME=/home/agent']
+        for path in writes:
+            require(',' not in str(path), 'workspace path cannot contain Docker mount separators')
+            args += ['--mount', f'type=bind,src={path},dst=/workspace/{path.relative_to(root)}']
+        for role, destination in (('agenthome', '/home/agent'), ('gomodcache', '/go/pkg/mod')):
+            args += ['--mount', f'type=volume,src={self.resource(role)["name"]},dst={destination},volume-nocopy']
+        if self.manifest['egress']['mode'] == 'proxy':
+            for key in ('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy'):
+                args += ['--env', key + '=http://fenced-proxy:3128']
+            args += ['--env', 'NO_PROXY=localhost,127.0.0.1', '--env', 'NODE_USE_ENV_PROXY=1']
+        script = command or 'export PATH="$HOME/.local/bin:$PATH"; if command -v tmux >/dev/null; then tmux new-session -A -s agent; fi; exec bash'
+        identity = r'''export PATH="$HOME/.local/bin:$PATH";
+if ! getent passwd "$(id -u)" >/dev/null && [ -r /usr/local/lib/libnss_wrapper.so ]; then
+  identity_dir=$(mktemp -d /tmp/agent-identity.XXXXXX) || exit 1
+  cp /etc/passwd "$identity_dir/passwd" || exit 1
+  cp /etc/group "$identity_dir/group" || exit 1
+  printf 'agent-%s:x:%s:%s:Agent:%s:/bin/bash\n' "$(id -u)" "$(id -u)" "$(id -g)" "$HOME" >> "$identity_dir/passwd"
+  if ! getent group "$(id -g)" >/dev/null; then
+    printf 'agent-%s:x:%s:\n' "$(id -g)" "$(id -g)" >> "$identity_dir/group"
+  fi
+  export NSS_WRAPPER_PASSWD="$identity_dir/passwd" NSS_WRAPPER_GROUP="$identity_dir/group"
+  export LD_PRELOAD=/usr/local/lib/libnss_wrapper.so
+fi;
+'''
+        cid = self.docker.call(*args, '--entrypoint', '/bin/bash', self.images['agent'], '-lc', identity + script)
+        self.docker.call('container', 'start', cid)
+        return {'name': name, 'id': cid, 'session_id': uid}

@@ -58,8 +58,17 @@ def check_path(path, writable=(), directory=False):
     return None if missing else info
 
 
-def read_json(path, writable=()):
-    before = check_path(path, writable)
+def read_json(path, writable=(), pool=False):
+    def checked():
+        if not pool:
+            return check_path(path, writable)
+        try:
+            Path(path).lstat()
+        except FileNotFoundError:
+            return None
+        model.protected(path, writable)
+        return Path(path).stat()
+    before = checked()
     if before is None:
         return None
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
@@ -70,7 +79,7 @@ def read_json(path, writable=()):
         with os.fdopen(fd, 'rb', closefd=False) as stream:
             data = stream.read(1024 * 1024 + 1)
         model.require(len(data) <= 1024 * 1024, 'state input exceeds 1 MiB')
-        after = check_path(path, writable)
+        after = checked()
         if after is None or _stamp(opened) != _stamp(after) or _stamp(opened) != _stamp(os.fstat(fd)):
             raise Changed('state file changed while reading')
         try:

@@ -24,7 +24,8 @@ class EntrypointTests(unittest.TestCase):
         nix = self.bin / 'nix'
         nix.write_text('#!/usr/bin/env python3\nimport json,os,sys\nprint(json.dumps({"args":sys.argv[1:],"cwd":os.getcwd()}))\nsys.exit(int(os.environ.get("FAKE_EXIT",0)))\n')
         nix.chmod(0o755)
-        self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ['PATH'])
+        self.env = dict(os.environ, HOME=str(self.root / 'home'), PATH=str(self.bin) + os.pathsep + os.environ['PATH'])
+        self.env.pop('FENCED_ENV', None)
 
     def run_entry(self, *args, entry=None):
         return subprocess.run([str(entry or self.checkout / 'fenced'), *args],
@@ -78,6 +79,22 @@ class EntrypointTests(unittest.TestCase):
         self.assertEqual(args[-4:], ['fenced-harness', 'launch', '--source', str(self.checkout.resolve())])
         args = json.loads(self.run_entry('story', 'stories/a b', '--no-tmux').stdout)['args']
         self.assertEqual(args[-5:], ['--session-kind', 'story', '--start-dir', 'stories/a b', '--no-tmux'])
+
+    def test_explicit_manifest_dispatch_and_host_alias(self):
+        for action in ('init', 'create', 'start', 'stop', 'shell'):
+            r = self.run_entry(action, '--env', 'dev')
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(json.loads(r.stdout)['args'][-4:], ['fenced-environment', action, '--env', 'dev'])
+        self.assertNotIn('--command', json.loads(self.run_entry('host-shell').stdout)['args'])
+        self.assertEqual(self.run_entry('start', '--env', 'dev', '--profile', 'legacy').returncode, 2)
+
+    def test_manifest_discovery_never_reinterprets_bare_init_or_shell(self):
+        directory = Path(self.env['HOME']) / '.config/fenced/environments'; directory.mkdir(parents=True)
+        (directory / 'dev.yaml').write_text('{}')
+        self.assertIn('fenced-environment', json.loads(self.run_entry('start').stdout)['args'])
+        self.assertIn('fenced-harness', json.loads(self.run_entry('init').stdout)['args'])
+        self.assertNotIn('--command', json.loads(self.run_entry('shell').stdout)['args'])
+        self.assertIn('fenced-harness', json.loads(self.run_entry('start', '--profile', 'legacy', '--state-dir', 'state').stdout)['args'])
 
 
 if __name__ == '__main__':

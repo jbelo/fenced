@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Manifest environments. Legacy profiles remain on fenced-harness."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'lib'))
+import fenced_environment as env
+import fenced_live
+import fenced_model as model
+import fenced_observe
+import fenced_state
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('action', choices=['init', 'create', 'start', 'stop', 'shell', 'plan', 'validate',
+                                     'delete', 'meta', 'story', 'launch', 'configure', 'refresh-service', 'upgrade-agent', 'template'])
+    choice = p.add_mutually_exclusive_group(); choice.add_argument('--env'); choice.add_argument('--manifest')
+    p.add_argument('--sessions', action='store_true')
+    p.add_argument('--story'); p.add_argument('--no-tmux', action='store_true')
+    p.add_argument('--workspace'); p.add_argument('--writable', action='append')
+    p.add_argument('--context'); p.add_argument('--image'); p.add_argument('--proxy-image')
+    p.add_argument('--egress', choices=['none', 'proxy']); p.add_argument('--allow', action='append')
+    p.add_argument('--without-gateway', action='store_true'); p.add_argument('--gateway-endpoint')
+    argv = sys.argv[1:] if argv is None else argv
+    command = None
+    if '--' in argv:
+        i = argv.index('--'); command = argv[i+1:]; argv = argv[:i]
+    args = p.parse_args(argv)
+    try:
+        model.require(not args.sessions or args.action == 'stop', '--sessions belongs to stop')
+        model.require(args.action == 'shell' or not (args.story or args.no_tmux or command), 'session options belong to shell')
+        if args.action == 'init':
+            result = env.generate(args)
+        else:
+            model.require(not any((args.workspace, args.writable, args.context, args.image, args.proxy_image,
+                                   args.allow, args.without_gateway, args.gateway_endpoint, args.egress)), 'generation options belong to init')
+            if args.action in ('meta', 'story', 'launch'): raise env.Conflict('manifest sessions use shell --env NAME [--story PATH]')
+            model.require(args.action not in ('delete', 'configure', 'refresh-service', 'upgrade-agent', 'template'),
+                          'command unavailable for manifest environments; legacy profile commands remain unchanged')
+            if not args.env and not args.manifest and not os.environ.get('FENCED_ENV'):
+                config = Path.home() / '.config/fenced'
+                model.require(not any(path.exists() for path in (config / 'settings.json', config / 'development.json', Path.home() / '.local/state/fenced/development-profile.json')), 'legacy and manifest configurations coexist; select --env or --profile explicitly')
+            filename = model.select(args.env, args.manifest)
+            if args.action in ('plan', 'validate'):
+                if args.action == 'plan': result, code = fenced_live.plan(filename)
+                else:
+                    result = model.plan(filename.stem, model.load_manifest(filename)); code = 0
+                print(json.dumps(result, indent=2)); return code
+            if args.action == 'shell':
+                model.require(args.env or args.manifest, 'manifest shell requires explicit --env or --manifest')
+            instance = env.Environment(filename)
+            with instance.locked(creating=args.action == 'create'):
+                if args.action == 'create': result = instance.create()
+                elif args.action == 'start': result = instance.start()
+                elif args.action == 'stop': result = instance.stop(args.sessions)
+                else:
+                    script = shlex.join(command) if command else ('exec bash' if args.no_tmux else None)
+                    result = instance.session(args.story, script)
+            if args.action == 'shell':
+                cid = result['id']
+                # Interactive attachment is outside the operation lock; stop can find the session.
+                if command:
+                    # No attachment race on closed/non-interactive stdin: follow logs
+                    # and wait for the explicit command to finish, then propagate exit.
+                    subprocess.run(['docker', '--context', instance.docker.context, 'logs', '--follow', cid], check=False)
+                    code = int(instance.docker.call('container', 'wait', cid))
+                    instance.docker.call('container', 'rm', cid)
+                    return code
+                raw = instance.docker.inspect('container', [cid])[0]
+                if raw['State']['Running']:
+                    attached = subprocess.run(['docker', '--context', instance.docker.context, 'attach', cid], check=False)
+                else:
+                    subprocess.run(['docker', '--context', instance.docker.context, 'logs', cid], check=False)
+                try: raw = instance.docker.inspect('container', [cid])[0]
+                except fenced_observe.InspectionError:
+                    return attached.returncode if 'attached' in locals() else 0
+                if not raw['State']['Running']:
+                    instance.docker.call('container', 'rm', cid)
+                    return raw['State']['ExitCode']
+                return 0
+        print(json.dumps(result, indent=2)); return 0
+    except fenced_state.Busy as exc:
+        print(str(exc), file=sys.stderr); return 4
+    except env.Conflict as exc:
+        print(str(exc), file=sys.stderr); return 3
+    except (fenced_observe.InspectionError, fenced_state.Changed) as exc:
+        print(str(exc), file=sys.stderr); return 1
+    except (model.Error, OSError, ValueError, TypeError, KeyError) as exc:
+        print(str(exc) if isinstance(exc, model.Error) else 'invalid/inaccessible manifest or runtime input', file=sys.stderr); return 2
+
+
+if __name__ == '__main__': sys.exit(main())

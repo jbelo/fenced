@@ -70,11 +70,21 @@ class Docker:
             elif kind == 'network':
                 args += ['--no-trunc']
             ids = self.run(*args, json_output=False)
+            if not ids:
+                continue
+            values = self.run(kind, 'inspect', *ids)
+            if type(values) is not list or len(values) != len(ids) or any(type(v) is not dict for v in values):
+                raise InspectionError('malformed batched Docker inspection')
+            indexed = {}
+            for raw in values:
+                identifier = raw.get('Name') if kind == 'volume' else raw.get('Id')
+                if not isinstance(identifier, str) or identifier in indexed:
+                    raise InspectionError('duplicate or invalid Docker inspection identity')
+                indexed[identifier] = raw
+            if set(indexed) != set(ids):
+                raise InspectionError('Docker inspection does not match complete listing')
             for identifier in ids:
-                value = self.run(kind, 'inspect', identifier)
-                if type(value) is not list or len(value) != 1 or type(value[0]) is not dict:
-                    raise InspectionError('malformed Docker resource inspection')
-                raw = value[0]
+                raw = indexed[identifier]
                 try:
                     resource_id = raw['Name'] if kind == 'volume' else raw['Id']
                     name = raw['Name'].lstrip('/') if kind == 'container' else raw['Name']

@@ -188,3 +188,18 @@ Pool ownership is read independently from `~/.local/state/fenced/pools/<name>.js
 means invalid input; exit 3 emits a valid plan requiring conflict/identity resolution.
 Without observations the reported state is unknown. This preview does not migrate
 configuration or implement the new lifecycle commands.
+
+## Manifest base environments
+
+Use existing native agent/proxy images and a local Docker context. Manifest generation
+does not build/pull images or enroll credentials. Store manifests outside all agent
+workspaces at `~/.config/fenced/environments/<name>.yaml`. Use the explicit lifecycle
+shown in [README](../README.md#manifest-environments); `model plan --live` inspects
+resources without changing them. The current base executor requires private storage
+and `--without-gateway`; optional service capabilities fail with explicit diagnostics.
+Legacy profiles/settings/receipts are preserved and are never silently converted.
+
+`create` leaves supporting containers stopped; `start` or `shell --env NAME` verifies
+readiness. Shell auto-start never creates a missing environment. Stop retains volumes
+and refuses active sessions unless `--sessions` explicitly authorizes termination.
+Pool provisioning, delete/purge and live migration remain later work.

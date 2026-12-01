@@ -523,7 +523,7 @@ The table describes the proposed coexistence release, not current availability.
 | `validate` | Existing legacy validation | Offline manifest validation; runtime readiness is separate |
 | `meta`, `launch` | Workspace session, including existing alias | Actionable error directing to `shell --env NAME`; no silent alias switch |
 | `story [DIRECTORY]` | Existing story behavior | Actionable error directing to `shell --env NAME --story PATH` |
-| `shell` | Host tool shell, no arguments, unchanged | Agent session only with CLI manifest selector; optional `--story` |
+| `shell` | Host tool shell, no arguments, unchanged | Agent session only with CLI manifest selector; optional `--story`; auto-start a created/stopped environment through the same readiness path as start |
 | `host-shell` | Additive alias for host tool shell | Always host tools; reject environment/session selectors |
 | `exec` | Host command with pinned tools | Unchanged, never a session command |
 | `doctor` | Host readiness checks | Unchanged; manifest execution performs its own readiness checks |
@@ -721,6 +721,9 @@ No lifecycle command automatically adopts a resource or changes another environm
 | `start`: running, unchanged manifest | Revalidate readiness, no restart; failed readiness returns failure and closes new session admission |
 | `start`: absent/retained | Error directing to create; never implicitly provision |
 | `start`: partial | Reobserve; if all required resources exist with verified ownership, start only stopped services and recheck readiness; missing/conflicting resources require recovery |
+| `shell`: created/stopped | Owner decision 2026-12-01: run the same start/readiness checks, then launch; failed start leaves new sessions disabled |
+| `shell`: absent/retained/incomplete | Error directing to create/recovery; never provision resources implicitly |
+| `shell`: running | Recheck applied configuration and readiness before launching; no implicit restart |
 | `stop`: created/running/stopped | Refuse active sessions unless `--sessions`; after that check clear started marker, stop any explicitly selected sessions then services in reverse dependency order; preserve networks/data; repeats verify and succeed |
 | `stop`: absent/retained | Verified no-op; do not allocate identity or touch retained data |
 | `stop`: partial | Apply the same session refusal/--sessions rule; stop only verified recorded survivors with complete conflict-free inventory; report unresolved damage, never claim repaired |
@@ -952,3 +955,50 @@ It performs no readiness probes, image pulls, writes, helpers or resource operat
 It compares identity/status/labels across bounded scans; unrelated inspect fields
 (including credentials) are discarded and never printed. This is inspection of
 observed ownership, not proof of service readiness or permission to mutate resources.
+
+### Manifest executor (slice 3)
+
+Implemented base path: init/create/start/shell/stop for private storage and none/proxy
+egress. Gateway-enabled manifests fail closed pending the external helper agreement;
+other capability executors, pool consumption/provisioning, delete/purge and manifest
+reconciliation are explicitly unavailable. In-place changes return an actionable
+error instead of silently replacing running resources. Existing profile execution
+and bare init/shell meanings remain unchanged.
+
+`init --env NEW --workspace PATH --context CONTEXT --image IMAGE` writes a protected
+manifest only, with exclusive publication (no overwrite). Declare each writable
+subtree using `--writable PATH`. Proxy mode additionally requires `--proxy-image`
+and explicit `--allow HOST` entries; empty grants deny all. Use `--without-gateway`
+for the currently executable base path. `--egress none --without-gateway` creates
+an environment with no upstream network. Generated JSON is valid YAML. Generation
+does not allocate Docker resources, environment UUID or executor state.
+
+Create resolves existing image IDs and checks architecture, journals private
+resource creation, generates Squid policy and leaves service containers stopped.
+Retry recovers only objects matching the saved creation intent and labels; unrelated
+objects or changed physical IDs block before further resource creation. Start
+initializes only empty private home/cache volumes, probes base tools and the actual
+proxy path, then marks the environment started. No image pulls, credentials, legacy
+Make lifecycle targets or recursive data ownership changes are used.
+
+Session root filesystems and the workspace root are read-only; only declared
+workspace subtrees (or the chosen story subtree) and private home/cache are writable.
+The Docker socket and host provider credentials are absent. Sessions carry UUID
+labels, use the internal-only network and drop capabilities. `shell --env NAME
+--story VALUE` auto-starts stopped environments; `--no-tmux` opens plain Bash and
+`-- COMMAND ...` executes an explicit command in the session. Attachment releases
+the environment lock, so stop can inspect and act on the session. `stop` refuses
+active sessions; `stop --sessions` permits their explicit termination with a
+30-second grace period. Persistent volumes remain.
+
+Squid policy is generated per manifest: hostname/suffix grants allow web ports 80
+and 443; each tcp destination permits CONNECT only to its declared host/port pair.
+All other traffic is denied. Startup verifies isolation/configuration and a denied
+request from a transient agent probe; successful allowed-host connectivity is
+covered by the isolated smoke test rather than assuming an external site is always
+available during every start.
+
+Docker inventory inspection is batched per kind. Both offline and live pool registry
+files follow the model's existing protection rule: operator-owned regular files,
+no aliases/hardlinks, no group/world writes and protected ancestry/mount boundaries.
+Executor records/runtime/journals remain strictly mode 0600 in a 0700 directory.

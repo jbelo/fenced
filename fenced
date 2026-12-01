@@ -18,7 +18,12 @@ Usage: fenced COMMAND [ARGS...]
   configure --workspace PATH [--extra story-setup] [--image IMAGE]
                          Configure a fresh default environment
   template [PATH|--off]  Select or disable the read-only workspace template
-  model plan|validate    Inspect the new YAML model offline (no lifecycle changes)
+  model plan|validate    Inspect YAML (plan --live inspects Docker without changes)
+  init --env NEW         Generate a manifest (--workspace/--context/--image required)
+  create --env NAME      Create manifest resources stopped
+  shell --env NAME       Start if stopped, then enter an agent session (--story PATH)
+  host-shell            Enter the pinned host tool shell
+  stop --env NAME [--sessions]  Stop manifest services (sessions require explicit opt-in)
   plan                   Inspect the environment without changes
   init                   Initialize its resources and start services
   upgrade-agent --profile PATH --state-dir PATH --image IMAGE  Select a new agent image
@@ -41,13 +46,36 @@ HELP
 command=${1:---help}
 case "$command" in
   -h|--help|help) usage; exit 0 ;;
-  model|configure|template|shell|exec|doctor|validate|plan|init|launch|meta|story|start|stop|refresh-service|upgrade-agent) shift ;;
+  model|configure|template|shell|host-shell|exec|doctor|validate|plan|init|create|delete|launch|meta|story|start|stop|refresh-service|upgrade-agent) shift ;;
   *) printf 'Unknown command: %s\n' "$command" >&2; usage >&2; exit 2 ;;
 esac
 if [[ "$command" == exec && $# == 0 ]]; then
   printf 'exec requires a host command\n' >&2; exit 2
 fi
-if [[ "$command" == shell && $# != 0 ]]; then
+manifest_cli=0
+legacy_cli=0
+for argument in "$@"; do
+  case "$argument" in
+    --) break ;;
+    --env|--env=*|--manifest|--manifest=*) manifest_cli=1 ;;
+    --profile|--profile=*|--state-dir|--state-dir=*) legacy_cli=1 ;;
+  esac
+done
+if [[ "$manifest_cli" == 1 && "$legacy_cli" == 1 ]]; then
+  printf 'Cannot mix manifest and legacy profile selectors\n' >&2; exit 2
+fi
+manifest_dispatch=$manifest_cli
+if [[ "$legacy_cli" == 0 && "$command" != init && "$command" != shell ]]; then
+  manifests=("${HOME}/.config/fenced/environments/"*.yaml)
+  if [[ -n "${FENCED_ENV:-}" || -e "${manifests[0]}" ]]; then manifest_dispatch=1; fi
+fi
+case "$command" in create|delete) manifest_dispatch=1 ;; esac
+if [[ "$command" == host-shell ]]; then
+  [[ $# == 0 ]] || { printf 'host-shell takes no arguments\n' >&2; exit 2; }
+  command=shell
+  manifest_dispatch=0
+fi
+if [[ "$command" == shell && "$manifest_cli" == 0 && $# != 0 ]]; then
   printf 'shell takes no arguments; use exec to run a command\n' >&2; exit 2
 fi
 if ! command -v nix >/dev/null 2>&1; then
@@ -67,6 +95,13 @@ if ! command -v nix >/dev/null 2>&1; then
 fi
 [[ -f "$checkout/flake.lock" ]] || { printf 'Missing flake.lock in Fenced checkout\n' >&2; exit 1; }
 nix_args=(--extra-experimental-features 'nix-command flakes' develop --no-update-lock-file "$checkout#host")
+case "$command" in
+  model|exec|doctor) ;; # These entry points never dispatch by environment kind.
+  *)
+    if [[ "$manifest_dispatch" == 1 ]]; then
+      exec nix "${nix_args[@]}" --command fenced-environment "$command" "$@"
+    fi ;;
+esac
 case "$command" in
   model) exec nix "${nix_args[@]}" --command fenced-model "$@" ;;
   shell) export PATH="$checkout:$PATH"; exec nix "${nix_args[@]}" ;;

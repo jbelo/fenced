@@ -1,0 +1,207 @@
+"""Manifest execution using fake Docker; no running environments needed."""
+import argparse
+import contextlib
+import importlib.machinery
+import io
+import subprocess
+import copy
+import json
+import os
+from pathlib import Path
+import platform
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
+import fenced_environment as e
+import fenced_model as m
+import fenced_observe as o
+import fenced_state as s
+
+
+class FakeDocker:
+    context = 'default'
+    def __init__(self):
+        self.objects = {}; self.calls = []; self.fail_after = None
+    def runtime(self): return {'context': self.context, 'daemon_id': 'daemon'}
+    def image(self, name): return 'sha256:' + ('b' if 'proxy' in name else 'a') * 64
+    def run(self, *args):
+        if args[0] == 'info': return {'OSType': 'linux', 'Architecture': platform.machine()}
+        raise AssertionError(args)
+    def scan(self):
+        values = []
+        for (kind, name), raw in self.objects.items():
+            values.append({'kind': kind, 'name': name, 'docker_id': raw['Name'] if kind == 'volume' else raw['Id'],
+                           'labels': copy.deepcopy(raw['Config']['Labels'] if kind == 'container' else raw['Labels']),
+                           'status': raw['State']['Status'] if kind == 'container' else 'created'})
+        return sorted(values, key=lambda x:(x['kind'], x['name']))
+    def inspect(self, kind, names):
+        return [copy.deepcopy(next(raw for (k,n), raw in self.objects.items() if k == kind and
+                                   (n == name or raw.get('Id') == name))) for name in names]
+    def call(self, kind, action, *args, **kwargs):
+        self.calls.append((kind, action, *args))
+        if action == 'create':
+            labels = dict(args[i+1].split('=',1) for i,a in enumerate(args) if a == '--label')
+            name = args[args.index('--name')+1] if kind == 'container' else args[-1]
+            rid = str(uuid.uuid4())
+            raw = {'Id': rid, 'Name': name, 'Labels': labels, 'Driver': 'local' if kind == 'volume' else 'bridge', 'Options': {}}
+            if kind == 'network': raw.update(Internal='--internal' in args, EnableIPv6=False)
+            if kind == 'container':
+                network = args[args.index('--network')+1]
+                mounts = []
+                for i,a in enumerate(args):
+                    if a == '--mount':
+                        parts = dict(v.split('=',1) if '=' in v else (v,True) for v in args[i+1].split(','))
+                        mounts.append({'Source':parts['src'], 'Destination':parts['dst'], 'RW': not parts.get('readonly')})
+                raw.update(Image=next(a for a in args if a.startswith('sha256:')), Config={'Labels':labels},
+                           HostConfig={'Privileged':False}, Mounts=mounts,
+                           State={'Status':'created','Running':False,'ExitCode':0}, NetworkSettings={'Networks':{network:{}}})
+            self.objects[kind,name] = raw
+            if self.fail_after == labels.get(o.PREFIX+'role'):
+                self.fail_after=None
+                raise o.InspectionError('simulated interruption after creation')
+            return rid if kind == 'container' else name
+        if kind == 'network' and action == 'connect':
+            network, name = args[-2:]
+            self.objects['container',name]['NetworkSettings']['Networks'][network]={}
+            return ''
+        raw = next(raw for (k,n),raw in self.objects.items() if k==kind and (n==args[-1] or raw.get('Id')==args[-1]))
+        if action == 'wait': return str(raw['State']['ExitCode'])
+        if action == 'start':
+            raw['State'].update(Status='exited' if '--attach' in args else 'running', Running='--attach' not in args)
+        elif action == 'stop': raw['State'].update(Status='exited',Running=False)
+        elif action == 'rm': del self.objects[kind,raw['Name']]
+        else: raise AssertionError((kind,action,args))
+        return ''
+
+
+class EnvironmentTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);self.root=Path(tmp.name).resolve()
+        self.home=self.root/'home';self.home.mkdir()
+        patcher=patch.dict(os.environ,HOME=str(self.home));patcher.start();self.addCleanup(patcher.stop)
+        self.workspace=self.root/'workspace';(self.workspace/'stories/a').mkdir(parents=True)
+        self.path=self.root/'dev.yaml'
+        self.manifest={'version':1,'runtime':{'context':'default'},'workspace':{'root':str(self.workspace),'writable':['stories']},
+                       'image':{'reference':'agent:test','tools':[]},'storage':{'agenthome':'private','gomodcache':'private'},
+                       'egress':{'mode':'none'},'capabilities':{}}
+        self.path.write_text(json.dumps(self.manifest));self.docker=FakeDocker()
+    def instance(self):return e.Environment(self.path,self.docker)
+    def execute(self,action,**kw):
+        instance=self.instance()
+        with instance.locked(creating=action=='create'): return getattr(instance,action)(**kw)
+    def proxy(self):
+        self.manifest['egress']={'mode':'proxy','image':'proxy:test','allow':['example.com','.example.org'],'tcp':[{'host':'specific.example','port':8443}]}
+        self.path.write_text(json.dumps(self.manifest))
+    def test_create_stopped_and_repeat_preserves_ids(self):
+        self.proxy();self.execute('create')
+        ids={k:v['Id'] for k,v in self.docker.objects.items()}
+        self.assertFalse(any(c[1]=='start' for c in self.docker.calls))
+        self.assertFalse(self.execute('create')['created'])
+        self.assertEqual(ids,{k:v['Id'] for k,v in self.docker.objects.items()})
+    def test_create_recovers_exact_journal_identity(self):
+        self.docker.fail_after='agenthome'
+        with self.assertRaises(o.InspectionError):self.execute('create')
+        ids={k:v['Id'] for k,v in self.docker.objects.items()}
+        self.execute('create')
+        self.assertTrue(all(self.docker.objects[k]['Id']==v for k,v in ids.items()))
+        self.assertFalse((self.instance().directory/'operation.json').exists())
+    def test_recovery_refuses_foreign_and_changed_physical_ids(self):
+        self.docker.fail_after='agenthome'
+        with self.assertRaises(o.InspectionError):self.execute('create')
+        raw=next(v for (k,n),v in self.docker.objects.items() if k=='volume')
+        raw['Labels'][o.PREFIX+'creation-id']=str(uuid.uuid4())
+        before=len(self.docker.calls)
+        with self.assertRaises(e.Conflict):self.execute('create')
+        self.assertEqual(before,len(self.docker.calls))
+    def test_foreign_collision_before_any_mutation(self):
+        name=m.resource_name('dev','agenthome')
+        self.docker.objects['volume',name]={'Id':'foreign','Name':name,'Labels':{},'Options':{},'Driver':'local'}
+        with self.assertRaises(e.Conflict):self.execute('create')
+        self.assertEqual(self.docker.calls,[])
+    def test_start_stop_and_shell_autostart(self):
+        self.execute('create');self.execute('start')
+        instance=self.instance();marker=instance.directory/'runtime.json'
+        self.assertTrue(json.loads(marker.read_text())['started'])
+        self.execute('stop');self.assertFalse(json.loads(marker.read_text())['started'])
+        session=self.execute('session',story='a',command='sleep 60')
+        self.assertTrue(json.loads(marker.read_text())['started'])
+        args=next(c for c in self.docker.calls if c[:2]==('container','create') and session['name'] in c)
+        mounts=[args[i+1] for i,a in enumerate(args) if a=='--mount']
+        self.assertIn(f'type=bind,src={self.workspace},dst=/workspace,readonly',mounts)
+        self.assertIn(f'type=bind,src={self.workspace}/stories/a,dst=/workspace/stories/a',mounts)
+        before=marker.read_bytes();calls=len(self.docker.calls)
+        with self.assertRaisesRegex(e.Conflict,'--sessions'):self.execute('stop')
+        self.assertEqual(marker.read_bytes(),before);self.assertEqual(len(self.docker.calls),calls)
+        self.execute('stop',sessions=True)
+        self.assertEqual(sum(k[0]=='volume' for k in self.docker.objects),2)
+    def test_absent_shell_requires_create(self):
+        with self.assertRaisesRegex(e.Conflict,'create'):self.execute('session')
+        self.assertEqual(self.docker.calls,[])
+    def test_failed_start_marker_and_missing_resources(self):
+        self.execute('create')
+        with patch.object(e.Environment,'ready',side_effect=e.Conflict('not ready')):
+            with self.assertRaises(e.Conflict):self.execute('start')
+        self.assertFalse(json.loads((self.instance().directory/'runtime.json').read_text())['started'])
+        self.docker.objects.pop(next(k for k in self.docker.objects if k[0]=='volume'))
+        before=len(self.docker.calls)
+        with self.assertRaises(e.Conflict):self.execute('start')
+        self.assertEqual(len(self.docker.calls),before)
+    def test_story_escape_rejected_before_autostart(self):
+        self.execute('create');before=len(self.docker.calls)
+        with self.assertRaises(e.Conflict):self.execute('session',story=str(self.workspace))
+        self.assertEqual(len(self.docker.calls),before)
+    def test_gateway_fails_closed_before_mutation(self):
+        self.proxy();self.manifest['capabilities']={'gateway':{'mode':'external','endpoint':'http://agent-gateway:8080'}}
+        self.manifest['image']['tools']=['agentctl'];self.path.write_text(json.dumps(self.manifest))
+        with self.assertRaisesRegex(e.Conflict,'gateway'):self.execute('create')
+        self.assertEqual(self.docker.calls,[])
+    def test_generated_policy_uses_exact_rules_and_denies_default(self):
+        self.proxy();policy=e.squid_policy(self.manifest)
+        self.assertIn('example.com .example.org',policy)
+        self.assertIn('http_access allow CONNECT tcp_host_0 tcp_port_0',policy)
+        self.assertTrue(policy.endswith('http_access deny all\n'))
+        self.assertNotIn('.openai.com',policy)
+    def test_generate_nonoverwriting_no_docker(self):
+        args=argparse.Namespace(env='fresh',manifest=None,workspace=str(self.workspace),image='agent:test',context='default',
+                                egress='none',without_gateway=True,gateway_endpoint=None,proxy_image=None,allow=None,writable=['stories'])
+        result=e.generate(args);path=Path(result['manifest']);self.assertEqual(m.load_manifest(path)['egress'],{'mode':'none'})
+        with self.assertRaises(e.Conflict):e.generate(args)
+        self.assertFalse((self.home/'.local/state').exists())
+
+    def test_incomplete_shell_and_stop_report_damage(self):
+        self.execute('create');self.execute('start')
+        self.docker.objects.pop(next(k for k in self.docker.objects if k[0]=='volume'))
+        before=len(self.docker.calls)
+        with self.assertRaisesRegex(e.Conflict,'incomplete'):self.execute('session')
+        self.assertEqual(len(self.docker.calls),before)
+        with self.assertRaisesRegex(e.Conflict,'missing recorded'):self.execute('stop')
+
+    def test_proxy_attachment_crash_resumes_without_replacing_container(self):
+        self.proxy();self.docker.fail_after='egress'
+        with self.assertRaises(o.InspectionError):self.execute('create')
+        cid=next(v['Id'] for (k,n),v in self.docker.objects.items() if k=='container')
+        self.execute('create')
+        proxy=next(v for (k,n),v in self.docker.objects.items() if k=='container')
+        self.assertEqual(proxy['Id'],cid);self.assertEqual(len(proxy['NetworkSettings']['Networks']),2)
+
+    def test_explicit_cli_command_waits_and_propagates_exit(self):
+        cli=importlib.machinery.SourceFileLoader('environment_cli',str(Path(__file__).resolve().parents[1]/'bin/fenced-environment')).load_module()
+        self.execute('create')
+        instance=self.instance()
+        def logs(args,**kwargs):
+            self.assertIn('--follow',args)
+            raw=next(v for (k,n),v in self.docker.objects.items() if k=='container' and v['Id']==args[-1])
+            raw['State'].update(Status='exited',Running=False,ExitCode=7)
+            return subprocess.CompletedProcess(args,0)
+        with patch.object(cli.env,'Environment',return_value=instance),patch.object(cli.subprocess,'run',side_effect=logs):
+            code=cli.main(['shell','--manifest',str(self.path),'--','bash','-c','exit 7'])
+        self.assertEqual(code,7)
+        self.assertTrue(any(c[1]=='wait' for c in self.docker.calls))
+        self.assertFalse(any(k[0]=='container' for k in self.docker.objects))
+
+
+if __name__=='__main__':unittest.main()

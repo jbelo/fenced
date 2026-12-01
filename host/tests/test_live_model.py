@@ -375,5 +375,30 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn('without a record', ' '.join(result['conflicts']))
 
+    def test_batch_inspection_one_call_per_kind(self):
+        calls=[]
+        def runner(args, **kwargs):
+            calls.append(args[3:])
+            kind, action=args[3:5]
+            if action=='ls': return subprocess.CompletedProcess(args,0,'a\nb\n' if kind=='network' else '', '')
+            values=[{'Id':i,'Name':i,'Labels':{}} for i in reversed(args[5:])]
+            return subprocess.CompletedProcess(args,0,json.dumps(values),'')
+        values=o.Docker('default',runner).scan()
+        self.assertEqual(len(values),2)
+        self.assertEqual([c for c in calls if c[1]=='inspect'],[['network','inspect','a','b']])
+
+    def test_pool_file_mode_matches_offline(self):
+        root=self.root/'pools';root.mkdir()
+        path=root/'team.json';path.write_text('{}')
+        for mode,allowed in ((0o600,True),(0o644,True),(0o640,True),(0o660,False),(0o666,False)):
+            path.chmod(mode)
+            with self.subTest(mode=mode):
+                if allowed:
+                    self.assertEqual(m.load_pool_registry(['team'],directory=root),{'team':{}})
+                    self.assertEqual(s.read_json(path,pool=True),{})
+                else:
+                    with self.assertRaises(m.Error):m.load_pool_registry(['team'],directory=root)
+                    with self.assertRaises(m.Error):s.read_json(path,pool=True)
+
 
 if __name__ == '__main__': unittest.main()
