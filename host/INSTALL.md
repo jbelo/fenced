@@ -261,3 +261,7 @@ Remove refuses while any environment record (including retained data) references
 that pool, or while any Docker container mounts it. Purge referencing environments
 first. Pool creation/removal retries resume journaled identities; they never adopt
 an unrelated volume with the same name. Environment delete/purge leaves pools alone.
+
+Gateway-enabled delete also retains its detached, empty internal network, preserving
+its enrollment for create/start. Purge removes that network. Foreign endpoints or
+stopped container references prevent retention/reuse until explicitly released.

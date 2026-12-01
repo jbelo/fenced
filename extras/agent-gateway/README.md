@@ -404,11 +404,13 @@ two-environment isolation evidence is tracked in the story checkpoint.
 This does not claim live provider or credential verification.
 
 
-Manifest `delete` confirms detach before removing the consumer network and retains
-private Fenced data/UUID. `delete --purge` additionally removes only Fenced-owned data
+Manifest `delete` confirms detach and retains the empty consumer internal network
+alongside private Fenced data/UUID, preserving the enrolled network ID. Foreign or
+stopped container references block declaring that network retained. `delete --purge` removes the retained network and only Fenced-owned data
 and retires that UUID. Both preserve gateway containers, outbound networks and provider
 credentials. Purge archives non-secret request/binding files under
 `retired-<environment-uuid>-gateway-*.json` in Fenced state so their external identity
 is not lost. Provider retirement remains a separate explicit operator workflow.
-A retained environment's replacement network requires explicit gateway re-enrollment;
-the current helper never silently changes an existing binding.
+Retained `create`/`start` reuse the same binding and helpers. A fresh create after
+purge gets a new environment UUID and enrollment; old provider resources still
+require separate explicit retirement.

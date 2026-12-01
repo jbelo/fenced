@@ -280,6 +280,8 @@ class Environment:
 
     def create(self, credentials=None):
         self.preflight()
+        if m.retained_record(self.record) and not self.snapshot['operation']:
+            self.check_retained_networks(self.record['resources'])
         raw = self.docker.scan()
         desired = [r for r in m.desired(self.name, self.manifest) if r['owner'] == 'environment']
         if self.record:
@@ -580,11 +582,24 @@ class Environment:
         finally: os.close(parent)
         self.snapshot['operation'] = None
 
+    def check_retained_networks(self, resources):
+        networks = [r for r in resources if r['kind'] == 'network']
+        if not networks: return
+        raw = self.docker.inspect('network', [r['id'] for r in networks])
+        require(not any(r.get('Containers') for r in raw), 'retained internal network still has endpoints; release them before retry')
+        ids = [r['docker_id'] for r in self.docker.scan() if r['kind'] == 'container']
+        for container in self.docker.inspect('container', ids):
+            attachments = container['NetworkSettings']['Networks']
+            require(not any(r['name'] in attachments or any(v.get('NetworkID') == r['id'] for v in attachments.values()) for r in networks),
+                    'retained internal network has a container reference; release it before retry')
+
     def delete(self, sessions=False, purge=False):
         with self.applied():
             observed, active, plan = self.observation(permit_pending=True)
             self.require_sessions(active, sessions, 'delete')
             if not self.record: return {'name': self.name, 'state': 'absent'}
+            retained_roles = set().union(*(getattr(self.adapters[key], 'retained_roles', lambda: set())() for key in self.manifest['capabilities']))
+            def keep(resource): return not purge and (resource['kind'] == 'volume' or resource['role'] in retained_roles)
             verb = 'purge' if purge else 'delete'
             journal = self.snapshot['operation']
             if journal:
@@ -598,7 +613,7 @@ class Environment:
                     return {'name': self.name, 'state': 'retained', 'environment_id': self.record['environment_id']}
                 journal = {'version': 1, 'environment_id': self.record['environment_id'], 'operation_id': str(uuid.uuid4()),
                            'verb': verb, 'target_manifest': self.manifest, 'target_digest': state.manifest_digest(self.manifest),
-                           'phase': 'pending', 'steps': [dict(action='retain' if r['kind'] == 'volume' and not purge else 'remove',
+                           'phase': 'pending', 'steps': [dict(action='retain' if keep(r) else 'remove',
                              role=r['role'], kind=r['kind'], name=r['name'], creation_id=None, prior_id=r['id'],
                              result_id=None, status='pending') for r in sorted(self.record['resources'], key=lambda r: {'container': 0, 'network': 1, 'volume': 2}[r['kind']])]}
                 self.save('operation', journal)
@@ -623,7 +638,8 @@ class Environment:
                 step['status'] = 'complete'; self.save('operation', journal)
             self.verify_delete(journal)
             if purge: return self.finish_purge(journal)
-            self.save('record', {**self.record, 'resources': [r for r in self.record['resources'] if r['kind'] == 'volume']})
+            self.check_retained_networks([r for r in self.record['resources'] if keep(r)])
+            self.save('record', {**self.record, 'resources': [r for r in self.record['resources'] if keep(r)]})
             self.end_operation()
             return {'name': self.name, 'state': 'retained', 'environment_id': self.record['environment_id']}
 

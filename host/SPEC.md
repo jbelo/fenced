@@ -390,8 +390,9 @@ assessment; these are diagnostic suggestions, not implemented planner flags or
 permission to act. Adoption must establish a verified new record after inspecting
 identity/data; it must not trust a name. Changed IDs require operator resolution.
 
-Future `delete` stops/removes owned containers and networks but retains private
-volumes and the UUID record as `retained`. Recreate of the same name reuses retained
+`delete` stops/removes owned containers and unneeded networks but retains private
+volumes and the UUID record as `retained`. Gateway-enabled environments also retain
+the detached, empty internal network so their enrollment stays valid. Recreate of the same name reuses retained
 volumes only with matching record and labels. `delete --purge` removes all private
 owned resources and retires their record; it preserves external services and pools.
 A new UUID after purge does not authorize adopting anything left over. These are
@@ -714,7 +715,7 @@ No lifecycle command automatically adopts a resource or changes another environm
 | Operation / starting condition | Result and repeat behavior |
 | --- | --- |
 | `create`: absent, no record | Allocate UUID once under lock; persist identity/intent before Docker creation; create resources in dependency order, never start services or sessions |
-| `create`: retained | Reuse only matching recorded private volume IDs/labels and the same UUID; create missing non-data resources stopped |
+| `create`: retained | Reuse matching recorded private volume IDs/labels, the same UUID, and any retained gateway-bound internal network; create missing resources stopped |
 | `create`: complete created/stopped/running, unchanged manifest | Verify and succeed without restart, replacement or data writes; running stays running |
 | `create`: partial | Resume the same journaled create after verifying every completed step; unjournaled missing data or changed physical IDs block repair |
 | `start`: created/stopped | Start in dependency order; wait for policy and service readiness; admit sessions only on full success |
@@ -727,7 +728,7 @@ No lifecycle command automatically adopts a resource or changes another environm
 | `stop`: created/running/stopped | Refuse active sessions unless `--sessions`; after that check clear started marker, stop any explicitly selected sessions then services in reverse dependency order; preserve networks/data; repeats verify and succeed |
 | `stop`: absent/retained | Verified no-op; do not allocate identity or touch retained data |
 | `stop`: partial | Apply the same session refusal/--sessions rule; stop only verified recorded survivors with complete conflict-free inventory; report unresolved damage, never claim repaired |
-| `delete`: created/running/stopped | Refuse active sessions unless `--sessions`; clear started marker and perform stop; remove owned session/service containers then networks; retain private volumes and UUID record |
+| `delete`: created/running/stopped | Refuse active sessions unless `--sessions`; clear started marker and perform stop; remove owned session/service containers then unneeded networks; retain private volumes, UUID record, and detached empty internal network when gateway-enabled |
 | `delete`: retained | Verify retained ownership and succeed without recreation |
 | `delete`: absent | Verified no-op; no new state |
 | `delete`: partial | Apply session refusal/--sessions rule even on retry; resume matching deletion journal, otherwise require explicit recovery assessment |
@@ -802,7 +803,8 @@ are never deletion targets. Check references across recorded environments/sessio
 before pool retirement (sessions are observed, not registered); an environment
 operation cannot retire a pool.
 
-Ordinary delete records retained private volume identities, including data from
+Ordinary delete records retained private volume identities and, for gateway-enabled
+environments, the detached empty internal network identity, including data from
 removed capabilities, before dropping non-data records. Same-name recreation uses
 that UUID and revalidates every volume. A different physical volume with the same
 name blocks reuse. Missing retained data is not replaced with an empty volume.
@@ -949,7 +951,9 @@ Journal step fields are `action` (create/remove/retain), `role`, `kind`, `name`,
 `status` (pending/complete). The target digest is SHA-256 of normalized manifest JSON
 with sorted keys and compact separators. A completed delete is represented by a
 volume-only record with no pending journal; matching volumes can then be observed
-as retained. Pending operations never establish retention merely from volume names.
+as retained. A gateway-enabled retained record may also contain its empty internal
+network; its volume retention evidence establishes the aggregate retained state.
+Pending operations never establish retention merely from resource names.
 
 The adapter uses only context inspection, daemon info, lists and resource inspection.
 It performs no readiness probes, image pulls, writes, helpers or resource operations.
@@ -1095,12 +1099,15 @@ session registry and must not introduce a separate environment lock.
 `delete [--sessions]` now verifies complete ownership, refuses active sessions before
 any write unless explicitly selected, journals non-data removal and retained data,
 stops owned services, confirms external release, and removes only recorded containers
-and networks. Teardown uses the last applied manifest/context even if desired policy
+and unneeded networks. Gateway-enabled environments retain the empty internal network
+after confirmed detach; purge removes it. Teardown uses the last applied manifest/context even if desired policy
 has changed. Retained UUID/private volume IDs remain; base `create` reuses them.
 Interrupted removal resumes only matching prior IDs and journal intent. Missing data,
 foreign replacement, failed inspection, or a different pending operation blocks it.
-No external provider resource is removed. Gateway retained recreation still requires
-explicit re-enrollment for a replacement network under the current helper contract.
+No external provider resource is removed. Gateway retained recreation preserves the
+enrolled physical network ID and reuses the existing ensure/attach helpers. Both live
+and stopped container references must be absent before retention is declared; foreign
+endpoints block completion and reuse. No gateway interface change is needed.
 
 
 `delete --purge` extends teardown to verified private volumes, using their recorded

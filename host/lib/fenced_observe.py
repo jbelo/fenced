@@ -189,9 +189,10 @@ def observe(environment, manifest, state, pools, docker=None):
         except (model.Error, ValueError, TypeError, AttributeError):
             conflicts.append(name + ': foreign occupant or invalid ownership/status; operator resolution required')
             invalid_projection = True
-    # A completed delete leaves a volume-only record; pending create/delete is not
+    # A completed delete retains volumes and optionally a gateway-bound internal
+    # network; pending create/delete is not
     # retention evidence. Never infer retained data merely from Docker names.
-    if record and recorded and all(r['kind'] == 'volume' for r in recorded.values()) and not state['operation']:
+    if model.retained_record(record) and not state['operation']:
         for resource in resources:
             saved = recorded.get((resource['kind'], resource['name']))
             if resource['kind'] == 'volume' and saved and resource['id'] == saved['id'] and \

@@ -173,14 +173,38 @@ class GatewayTests(unittest.TestCase):
         self.assertTrue((self.instance().directory/'gateway-binding.json').exists())
         self.execute('delete')
 
-    def test_retained_gateway_recreate_refuses_before_mutation(self):
+    def test_retained_gateway_recreate_keeps_network_and_enrollment(self):
+        import fenced_live
+        self.configure();self.execute('create');self.execute('start')
+        before=copy.deepcopy(self.enrollment)
+        self.execute('delete');self.assertFalse(self.attached)
+        result,code=fenced_live.plan(self.path,docker=self.docker)
+        self.assertEqual(code,0,result);self.assertEqual(result['plan']['state'],'retained')
+        self.assertFalse(any(k=='container' and n!='external-gateway' for k,n in self.docker.objects))
+        self.execute('create');self.execute('start');self.assertEqual(before,self.enrollment)
+        self.assertTrue(self.attached)
+        self.execute('delete',purge=True)
+        self.assertFalse(any(k=='network' for k,n in self.docker.objects))
+        self.assertIn(('container','external-gateway'),self.docker.objects)
+
+    def test_retained_network_with_foreign_endpoint_requires_release(self):
+        self.configure();self.execute('create')
+        raw=next(v for (k,n),v in self.docker.objects.items() if k=='network' and v['Internal'])
+        raw['Containers']={'foreign':{'Name':'not-owned'}}
+        with self.assertRaisesRegex(e.Conflict,'endpoints'):self.execute('delete')
+        self.assertTrue((self.instance().directory/'operation.json').exists())
+        raw['Containers']={};self.execute('delete');self.execute('create')
+
+    def test_stopped_foreign_reference_blocks_retention_and_reuse(self):
         self.configure();self.execute('create');self.execute('delete')
-        directory=self.instance().directory
-        before={p.name:p.read_bytes() for p in directory.iterdir()}
+        network=self.enrollment['internal_network_id']
+        self.docker.objects['container','foreign']={'Id':'foreign','Name':'foreign','Config':{'Labels':{}},
+            'State':{'Status':'exited','Running':False},'NetworkSettings':{'Networks':{'retained':{'NetworkID':network}}}}
         calls=len(self.docker.calls)
-        with self.assertRaisesRegex(e.Conflict,'re-enrollment'):self.execute('create')
+        with self.assertRaisesRegex(e.Conflict,'reference'):self.execute('create')
         self.assertEqual(calls,len(self.docker.calls))
-        self.assertEqual(before,{p.name:p.read_bytes() for p in directory.iterdir()})
+        with self.assertRaisesRegex(e.Conflict,'reference'):self.execute('delete')
+        del self.docker.objects['container','foreign'];self.execute('delete');self.execute('create')
 
     def test_purge_archives_binding_without_removing_provider(self):
         self.configure();self.execute('create')

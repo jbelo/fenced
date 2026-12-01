@@ -352,6 +352,14 @@ def validate_resource(item, observed=False):
         require(item['status'] != 'retained' or item['kind'] == 'volume', 'only volumes may be retained')
 
 
+def retained_record(record):
+    if not record or not record['resources']: return False
+    gateway = 'gateway' in record['manifest']['capabilities']
+    return any(r['kind'] == 'volume' for r in record['resources']) and all(
+        r['kind'] == 'volume' or (gateway and r['kind'] == 'network' and r['role'] == 'internal')
+        for r in record['resources'])
+
+
 def plan(environment, manifest, record=None, observations=None, session=None, pool_registry=None, descriptors=None):
     """Consume trusted offline state. None observations means unknown, never absent."""
     name(environment)
@@ -450,6 +458,9 @@ def plan(environment, manifest, record=None, observations=None, session=None, po
         state = 'partial'
     elif not owned_observed:
         state = 'absent'
+    elif retained_record(record) and any(v['kind'] == 'volume' and v['status'] == 'retained' for v in owned_observed) and all(
+            (v['kind'] == 'volume' and v['status'] == 'retained') or (v['kind'] == 'network' and v['role'] == 'internal') for v in owned_observed):
+        state = 'retained'
     elif all(v['kind'] == 'volume' for v in owned_observed):
         state = 'retained' if all(v['status'] == 'retained' for v in owned_observed) else 'partial'
     elif any(k not in actual for k in expected):

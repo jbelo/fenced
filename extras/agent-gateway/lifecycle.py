@@ -88,6 +88,8 @@ class Adapter:
         require(subnet, 'no non-overlapping gateway subnet available in 10.245.0.0/16')
         return ['--subnet', subnet]
 
+    def retained_roles(self): return {'internal'}
+
     def replacement_roles(self):
         if self.env.record and 'gateway' not in self.env.record['manifest']['capabilities'] and not self.binding(required=False):
             # First enrollment of a base environment needs an explicit-IPAM internal
