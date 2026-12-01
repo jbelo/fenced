@@ -49,8 +49,10 @@ next reviewed commit. Do not install while Fenced commands or gateway helpers ar
 running: publication replaces the tree, and imports already in progress are not an
 upgrade transaction. The installer serializes competing installs. On repeat, it
 preserves the previous tree under `.fenced-previous-<uuid>` beside the destination;
-the JSON result reports this path and revision. It never automatically deletes old
-installations. Unpublished staging files created by a failed install are cleaned up;
+the JSON result reports this path and revision. After successful publication it
+keeps only the most recent managed previous copy and removes older verified copies.
+Unrecognized or unsafe backup paths are preserved and listed in
+`preserved_unverified_paths`; they are not deletion authority. Unpublished staging files created by a failed install are cleaned up;
 if interrupted between renames, the previous tree remains at that backup path.
 
 ## Point gateway helpers at the installed library

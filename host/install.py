@@ -5,6 +5,8 @@ import fcntl
 import io
 import json
 import os
+import re
+import stat
 from pathlib import Path
 import shutil
 import subprocess
@@ -45,6 +47,38 @@ def boundaries(source, extra):
         root = settings.parent / model.string(model.read_data(settings)['workspace'])
         roots.extend((root.absolute(), root.resolve()))
     return roots
+
+
+def prune_previous(destination, keep, roots):
+    """Prune only identifiable managed snapshots, after publishing the new install."""
+    candidates, skipped, removed = [], [], []
+    prefix = '.' + destination.name + '-previous-'
+    for path in destination.parent.glob(prefix + '*'):
+        if not re.fullmatch(re.escape(prefix) + r'[0-9a-f]{32}', path.name): continue
+        try:
+            state.check_path(path, roots, directory=True)
+            model.require(not any(model.within(Path(root).resolve(), path.resolve()) for root in roots),
+                          'previous installation contains a workspace')
+            receipt = state.read_json(path / MARKER, roots)
+            model.require(receipt and receipt.get('version') == 1 and receipt.get('destination') == str(destination) and
+                          re.fullmatch(r'[0-9a-f]{40,64}', receipt.get('revision', '')), 'unmanaged previous installation')
+            # Never recursively remove a substituted link, mount or untrusted subtree.
+            device = path.stat().st_dev
+            for child in path.rglob('*'):
+                info = child.lstat()
+                model.require(info.st_uid == os.getuid() and info.st_dev == device and not info.st_mode & 0o022 and
+                              (stat.S_ISDIR(info.st_mode) or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)),
+                              'unsafe previous installation content')
+            candidates.append(path)
+        except (model.Error, OSError, TypeError):
+            skipped.append(str(path))
+    if keep is None and candidates:
+        keep = max(candidates, key=lambda p: p.stat().st_mtime_ns)
+    for path in candidates:
+        if path == keep: continue
+        try: shutil.rmtree(path); removed.append(str(path))
+        except OSError: skipped.append(str(path))
+    return keep, removed, skipped
 
 
 def install(source, destination, writable=()):
@@ -104,7 +138,8 @@ def install(source, destination, writable=()):
                 if backup is not None: backup.rename(destination)
                 raise
             staging = None
-            return {**receipt, 'command': str(destination / 'fenced'),
+            backup, removed, skipped = prune_previous(destination, backup, roots)
+            return {**receipt, 'removed_previous_installs': removed, 'preserved_unverified_paths': skipped, 'command': str(destination / 'fenced'),
                     'fenced_lib': str(destination / 'host/lib'), 'previous_install': str(backup) if backup else None}
         finally:
             os.close(fd)

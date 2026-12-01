@@ -63,6 +63,40 @@ class InstallTests(unittest.TestCase):
         code = 'import sys;sys.path.insert(0,sys.argv[1]);import fenced_state,fenced_model;from pathlib import Path;assert Path(fenced_state.__file__).parent==Path(sys.argv[1]);assert Path(fenced_model.__file__).parent==Path(sys.argv[1])'
         subprocess.run([sys.executable, '-c', code, second['fenced_lib']], check=True)
 
+    def test_only_latest_managed_previous_copy_survives(self):
+        installer.install(self.source, self.target)
+        old = Path(installer.install(self.source, self.target)['previous_install'])
+        unknown = self.target.parent / ('.fenced-previous-' + 'f' * 32)
+        unknown.mkdir(mode=0o700); (unknown / 'owner-file').write_text('preserve')
+        third = installer.install(self.source, self.target)
+        self.assertFalse(old.exists()); self.assertTrue(Path(third['previous_install']).exists())
+        self.assertIn(str(old), third['removed_previous_installs'])
+        self.assertIn(str(unknown), third['preserved_unverified_paths'])
+        self.assertEqual((unknown / 'owner-file').read_text(), 'preserve')
+        newest = Path(installer.install(self.source, self.target)['previous_install'])
+        self.assertFalse(Path(third['previous_install']).exists()); self.assertTrue(newest.exists())
+
+    def test_failed_publication_preserves_previous_and_rolls_back(self):
+        installer.install(self.source, self.target)
+        old = Path(installer.install(self.source, self.target)['previous_install'])
+        rename = Path.rename
+        def fail(path, target):
+            if path.name.startswith('.fenced-install-'): raise OSError('publication failed')
+            return rename(path, target)
+        with patch.object(Path, 'rename', fail):
+            with self.assertRaises(OSError): installer.install(self.source, self.target)
+        self.assertTrue(self.target.exists()); self.assertTrue(old.exists())
+        self.assertEqual(list(self.target.parent.glob('.fenced-previous-*')), [old])
+
+    def test_modified_backup_with_link_is_preserved(self):
+        installer.install(self.source, self.target)
+        old = Path(installer.install(self.source, self.target)['previous_install'])
+        outside = self.home / 'precious'; outside.write_text('keep')
+        (old / 'substituted').symlink_to(outside)
+        result = installer.install(self.source, self.target)
+        self.assertIn(str(old), result['preserved_unverified_paths'])
+        self.assertTrue(old.exists()); self.assertEqual(outside.read_text(), 'keep')
+
     def test_dirty_source_unmanaged_destination_and_symlinks_refused(self):
         (self.source / 'fenced').write_text('changed')
         with self.assertRaises(ValueError): installer.install(self.source, self.target)
