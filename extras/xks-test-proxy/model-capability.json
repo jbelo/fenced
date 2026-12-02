@@ -1,0 +1,63 @@
+{
+  "id": "xks-test-proxy",
+  "modes": [
+    "managed"
+  ],
+  "tools": [],
+  "data": true,
+  "versioned": false,
+  "service": {
+    "schema": 1,
+    "image": "registry.internal.exoscale.ch/exoscale/kms-xks-proxy:015d4d11ba534da18cbc5e24cef2727e2209d0c1",
+    "version": "015d4d11ba534da18cbc5e24cef2727e2209d0c1",
+    "alias": "xks-proxy.test",
+    "ports": {
+      "https": 19443
+    },
+    "user": "0:0",
+    "entrypoint": [
+      "/bin/sh"
+    ],
+    "command": [],
+    "environment": {
+      "XKS_PROXY_SETTINGS_TOML": "/tmp/xks/settings.toml",
+      "SOFTHSM2_CONF": "/tmp/xks/softhsm.conf"
+    },
+    "data": {
+      "mount": "/fenced-xks-data",
+      "uid": 0,
+      "gid": 0
+    },
+    "tmpfs": [
+      {
+        "path": "/tmp",
+        "mode": "1777",
+        "size_mb": 256
+      }
+    ],
+    "readiness": {
+      "exec": [
+        "curl",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--noproxy",
+        "*",
+        "--cacert",
+        "/tmp/xks/ca.pem",
+        "--resolve",
+        "xks-proxy.test:19443:127.0.0.1",
+        "--max-time",
+        "5",
+        "https://xks-proxy.test:19443/ping"
+      ],
+      "run_in": "service",
+      "timeout_seconds": 10,
+      "interval_seconds": 2,
+      "attempts": 30
+    },
+    "session": {
+      "environment": {}
+    }
+  }
+}
