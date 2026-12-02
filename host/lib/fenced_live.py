@@ -55,6 +55,10 @@ def plan(filename, writable=(), pool_directory=None, session=None, docker=None):
         for name in sorted(names):
             if state.read_json(pool_root / (name + '.operation.json'), roots):
                 conflicts.append('pending pool operation: ' + name + '; recovery required')
+        import fenced_home_import
+        home_import = fenced_home_import.journal(directory, roots, snapshot['record'])
+        if home_import and home_import['phase'] != 'complete':
+            conflicts.append('pending home import; resume import-home before start')
         if snapshot['operation']:
             conflicts.append('pending ' + snapshot['operation']['verb'] + ' operation; recovery required')
         result = {'version': 1, 'name': filename.stem, 'runtime': runtime, 'complete': True,

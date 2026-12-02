@@ -1271,3 +1271,34 @@ needed. Existing sessions keep their mounts; host file changes remain visible li
 Recorded context is historical metadata and is not required to exist during record
 validation. Resource ownership and gateway contracts are unchanged.
 
+## One-time agent-home import (2026-12-02)
+
+`fenced import-home --env E --source-volume VOLUME` is an explicit host operation.
+Require an existing complete, stopped environment, no active sessions, a private empty
+agenthome, and a distinct existing local Docker volume without driver options. Require
+all containers using either source or target to be stopped. The operator keeps the
+source quiescent throughout import. The source is mounted read-only with volume copy-up
+disabled, on a helper with no network, read-only root and only the capabilities needed
+for reading and assigning ownership. File contents are never printed or logged.
+
+The protected `home-import.json` records environment UUID, target volume UUID, source
+name/inspection fingerprint, operation UUID and phase (`copying`, `publishing`,
+`complete`). Docker exposes no opaque volume ID; the source fingerprint includes its
+inspected creation time, labels and driver/mountpoint metadata. Refuse changed identity
+on recovery. Do not equate name reuse with the original source.
+
+Before journaling, check target emptiness read-only. Copy into the operation's private
+staging directory inside that volume, preserving files, directory structure and
+symlinks, assigning the session UID/GID. Source `.fenced-owner` is executor metadata
+and is excluded; create the target's own UUID marker. Reserved `.fenced-import-*`
+entries are refused. No source path is removed, chowned or mounted writable.
+
+A copy-phase retry may discard only that operation's staged copy, after checking no
+other target entries exist. Publication resumes without overwriting already published
+entries; only after completion may start/session admission proceed. A repeated completed
+import from the same source is a no-op while stopped; another source is refused. A
+nonempty target without this import journal is always refused. Delete retains the
+receipt with the home; purge removes it. Read-only live planning reports a pending
+import as a conflict. Interrupted active helpers are discoverable owned sessions:
+explicit `stop --sessions`, then repeat import-home, permits recovery. No copy of an
+already running home, incremental merge, overwrite or automatic conversion is provided.

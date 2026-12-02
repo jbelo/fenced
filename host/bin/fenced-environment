@@ -19,9 +19,10 @@ import fenced_state
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('action', choices=['init', 'create', 'start', 'stop', 'shell', 'plan', 'validate',
-                                     'delete', 'meta', 'story', 'launch', 'configure', 'refresh-service', 'upgrade-agent', 'template'])
+                                     'delete', 'import-home', 'meta', 'story', 'launch', 'configure', 'refresh-service', 'upgrade-agent', 'template'])
     choice = p.add_mutually_exclusive_group(); choice.add_argument('--env'); choice.add_argument('--manifest')
     p.add_argument('--gateway-credentials', choices=['shared', 'dedicated'])
+    p.add_argument('--source-volume')
     p.add_argument('--purge', action='store_true')
     p.add_argument('--sessions', action='store_true')
     p.add_argument('--require-service', action='append', default=[])
@@ -37,6 +38,7 @@ def main(argv=None):
         i = argv.index('--'); command = argv[i+1:]; argv = argv[:i]
     args = p.parse_args(argv)
     try:
+        model.require((args.action == 'import-home') == bool(args.source_volume), 'import-home requires --source-volume; that option belongs only to import-home')
         model.require(not args.gateway_credentials or args.action == 'create', '--gateway-credentials belongs to create')
         model.require(not args.purge or args.action == 'delete', '--purge belongs to delete')
         model.require(not args.sessions or args.action in ('stop', 'delete'), '--sessions belongs to stop/delete')
@@ -65,6 +67,7 @@ def main(argv=None):
                 if args.action == 'create':
                     model.require(not args.gateway_credentials or 'gateway' in instance.manifest['capabilities'], '--gateway-credentials requires gateway capability')
                     result = instance.create(args.gateway_credentials)
+                elif args.action == 'import-home': result = instance.import_home(args.source_volume)
                 elif args.action == 'start': result = instance.start()
                 elif args.action == 'stop': result = instance.stop(args.sessions)
                 elif args.action == 'delete': result = instance.delete(args.sessions, args.purge)

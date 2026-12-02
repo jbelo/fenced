@@ -546,7 +546,14 @@ class Environment:
             self.ephemeral("command -v curl >/dev/null; for attempt in 1 2 3 4 5 6 7 8 9 10; do code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 -x http://fenced-proxy:3128 http://denied.invalid) || true; if [ \"$code\" = 403 ]; then exit 0; fi; sleep 1; done; exit 1",
                            network=self.resource('internal')['name'])
 
+    def import_home(self, source):
+        import fenced_home_import
+        return fenced_home_import.run(self, source)
+
     def start(self):
+        import fenced_home_import
+        pending = fenced_home_import.journal(self.directory, self.roots, self.record)
+        require(not pending or pending['phase'] == 'complete', 'home import pending; resume import-home first')
         require(self.record is not None, 'environment absent; run create first')
         require(not self.snapshot['operation'], 'pending operation; resume it before start')
         self.marker(False)
@@ -689,7 +696,7 @@ class Environment:
             self.save('operation', journal)
         for adapter in self.adapters.values():
             getattr(adapter, 'retire', lambda: None)()
-        for filename in ('squid.conf', 'record.json', 'runtime.json'):
+        for filename in ('squid.conf', 'home-import.json', 'record.json', 'runtime.json'):
             path = self.directory / filename
             state.check_path(path, self.roots)
             if path.exists(): path.unlink()
