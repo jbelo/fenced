@@ -587,6 +587,10 @@ def launch_command(p, args, images):
 
 
 def main(argv=None):
+    print('JSON-profile harness commands are retired; use fenced init --env NAME, create --env NAME and shell --env NAME.', file=sys.stderr)
+    return 2
+
+def legacy_main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['configure', 'validate', 'plan', 'init', 'launch', 'start', 'stop', 'refresh-service'])
     parser.add_argument('--profile', help='advanced profile override; requires its own --state-dir')

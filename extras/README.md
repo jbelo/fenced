@@ -28,7 +28,7 @@ existing agent homes.
 - [Agent gateway](agent-gateway/README.md): ARM64 `agentctl` for live read-only GitHub/Shortcut access, PR feedback and private PR-description image downloads, protected client configuration, per-manifest enrollment adapter and gateway usage skill.
 - [Cassandra](cassandra/README.md): persistent database service, lifecycle, and readiness checks.
 - [OpenBao](openbao/README.md): disposable OpenBao 2.7.1 HTTP/TLS services, agent trust/credentials, TokenReview callback routing and optional `bao` CLI.
-- [Memty](memty/README.md): configurable host template mounted read-only at `$HOME/memty` in meta/story sessions.
+- [Memty](memty/README.md): reference folders via manifest `/context/<name>`; legacy Makefile template hook remains separate.
 - [Public API agent tooling](agent-public-api/README.md): Java 25, Clojure CLI, host-prepared repo-local dependency caches and offline resolution checks.
 - [Public API runtime agent extension](agent-public-api-runtime/README.md): Java 25 only, for running host-built Public API uberjars from the shared checkout.
   Its [local host setup guide](agent-public-api-runtime/SETUP.md) covers schemas, fixed local test credentials, certificates, and build/run steps.
@@ -53,3 +53,8 @@ These services may be optional and stopped. Report unavailable dependencies to t
 developer; sandbox agents cannot start them. Connection variables are supplied to
 sessions. XKS uses `$XKS_CA_FILE` for its public test CA and has no SSH endpoint in
 manifest environments. Legacy profiles retain their existing connections.
+
+Manifest sessions may expose operator-selected reference folders at `/context/<name>`.
+These are live read-only mounts, separate from `$HOME`; report missing context to the
+operator. Host edits appear immediately, while adding/removing a mount requires a new
+session. Manifest context does not use the legacy `/home/agent/memty` mount.

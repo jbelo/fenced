@@ -90,182 +90,102 @@ authentication. Gateway provider tokens do not authenticate host Git clones or c
 agent logins. The root checkout is read-only to the agent; `stories` contains writable
 review/implementation worktrees. Keep Fenced's installation outside this workspace.
 
-## Prepare images and a profile
+## Create a manifest environment
 
-Images must exist locally before initialization. For a fresh host, start with the
-[recorded-input base build](README.md#build-base-images-on-a-fresh-host). Run it through
-the launcher, using absolute script/input paths when outside the Fenced checkout:
-
-```sh
-"$HOME/.local/share/fenced/fenced" exec python3 "$HOME/fenced/host/build-images.py" \
-  --context default --inputs "$HOME/fenced/host/image-inputs.json" \
-  --agent-tag fenced-agent:local --proxy-tag fenced-proxy:local \
-  --output "$HOME/.local/state/fenced/base-build"
-```
-
-This shows a plan; add `--apply` to build. Output directories and output tags must
-be unused. For the combined development image and gateway, follow the
-[combined image instructions](../extras/all/README.md#portable-build-from-recorded-inputs) and
-[gateway guide](../extras/agent-gateway/README.md). Run their host commands through
-`fenced exec`, or use `fenced shell` for a sequence of commands. Existing verified
-native images can be referenced by immutable image ID; rebuilding is not required
-for every profile. No image is pulled or service replaced by this launcher itself.
-
-## Configure once
-
-For a fresh base/story environment, specify the workspace and desired capabilities:
+Images must already exist locally. Use the reviewed image build instructions in
+[host preparation](README.md#build-base-images-on-a-fresh-host); no lifecycle command
+pulls images implicitly. Keep manifests outside every agent-writable workspace.
 
 ```sh
-~/fenced/fenced configure --workspace "$HOME/workspace" --extra story-setup \
-  --image fenced-agent:local --proxy-image fenced-proxy:local
+fenced init --env project --workspace "$HOME/workspace" --writable stories \
+  --context colima --image go-agent-all:latest \
+  --proxy-image go-agent-egress-proxy-image:latest --allow .openai.com \
+  --gateway-endpoint http://agent-gateway:8080 \
+  --context-folder notes="$HOME/project-notes"
+fenced create --env project
+fenced start --env project
+fenced shell --env project
+fenced shell --env project --story my-story
 ```
 
-Images must already exist. Omit image flags to use the legacy local names
-`go-agent-all` and `go-agent-egress-proxy-image`. The default Docker context is the
-current context; use `--context` to choose another local one. Configuration detects
-the host platform, generates distinct Docker names, and lets Docker allocate the
-base internal network subnet. It does not start services or pull images.
+Use the actual local Docker context (`default` on many Linux hosts). Gateway-enabled
+environments require the protected operator/helper configuration described above;
+use `--without-gateway` only when intentionally creating a gateway-free environment.
+Review the manifest's image tools, egress allow list and capabilities before create.
 
-Your choices are recorded in `~/.config/fenced/settings.json`; the generated
-infrastructure profile and ownership records stay under `~/.local/state/fenced/`.
-Do not edit generated state. Reconfiguration of an existing environment remains
-an explicit migration: `configure` refuses to overwrite it and changed settings
-are rejected rather than silently recreating resources.
+Context folders are general per-environment policy, not a global template setting.
+They appear read-only at `/context/<name>`, reflect live host edits, and cannot overlap
+protected host paths or writable workspace subtrees. Context edits apply to new
+sessions without recreating services. Keep notes separate from credentials/config.
 
-Service extras such as the gateway still require their separately enrolled
-configuration, policy and credentials. See the [gateway setup guide](../extras/agent-gateway/README.md#host-profile-lifecycle)
-for that one-time operator setup; `configure --extra agent-gateway` does not invent
-or enroll those settings. Existing `~/.config/fenced/development.json` profiles,
-including an enrolled gateway, are used automatically without rewriting their
-receipts or moving resources. This supports the already initialized development
-VM. The simplified interface does not migrate legacy Mac environments automatically.
+## Import an existing home explicitly
 
-## Everyday commands
+Use this only for a trusted home source the operator has selected. Save agent/tmux
+work and stop all writers to the source before copying; leave it quiescent throughout.
+The target must have been created but never started or otherwise populated:
 
 ```sh
-~/fenced/fenced plan       # Read-only checks
-~/fenced/fenced init       # Initialize and start supporting services
-~/fenced/fenced meta       # Open the workspace-level agent container
-~/fenced/fenced story "$HOME/workspace/stories/rv-example"
-~/fenced/fenced stop       # Stop supporting services; retain data
-~/fenced/fenced start      # Restart supporting services
+fenced create --env project
+fenced import-home --env project --source-volume SOURCE_VOLUME
+fenced start --env project
+fenced shell --env project
 ```
 
-`story` defaults to the current directory, which must be below `workspace/stories`.
-Only the selected directory is writable in that session; the rest of the workspace
-remains read-only. `meta` has the configured writable workspace subdirectories.
-Both use the same environment's image, networks, home and cache. Add `--no-tmux`
-for a plain container shell. `launch` remains an alias for `meta`.
+The named source is mounted read-only and unchanged. The new private home receives
+its content and session-user ownership, not its old executor UUID. Imports never
+merge into a nonempty home. Import before the first start: start initializes home
+metadata and makes it nonempty. A completed same-source retry while stopped is a
+no-op. A different source is refused.
 
-No manual Nix shell, profile/state arguments or `--apply` is needed for these
-commands. `init`, `start` and `stop` already express intent; `plan` never changes
-resources. The lower-level `fenced-harness` command retains `--apply` for existing
-automation, and the checkout launcher supplies it. Initial configuration never
-happens implicitly during a launch. Starting a container does not log in a coding
-agent, start a code review or install private templates.
+Copy failures leave a protected journal and keep admission closed. After a process
+interruption, use `fenced plan --env project`; if an owned copy helper is still active,
+explicitly stop it with `fenced stop --env project --sessions`, then repeat the same
+import command. Do not edit the journal, empty the volume manually or switch sources.
+Delete retains the imported home; purge is destructive and never needed for switchover.
 
-Advanced users can select another environment explicitly:
+Import may carry old agent-home connection files. Use the manifest session's supplied
+service endpoints/FDB cluster file/XKS CA; verify application configuration before
+using the new stack. Do not overwrite credentials or retire the original home as part
+of initial migration. This operation imports only the home, not database volumes.
+
+## Commands after JSON-profile retirement
+
+`configure`, `meta`, `story`, `launch`, `template`, `upgrade-agent`, `refresh-service`
+and `--profile`/`--state-dir` now return guidance without reading or converting profiles.
+Use `init` → `create` → optional `import-home` → `start` → `shell --env NAME`.
+Use `shell --env NAME --story PATH` for a story and `host-shell` for host tools.
+Image/service edits use the manifest, followed by stop and create reconciliation.
+`exec`, `doctor` and `install` remain available. Existing Makefile launchers are
+unchanged until their separate retirement; do not mix their resources with manifests.
+
+## Service, storage and inspection commands
 
 ```sh
-~/fenced/fenced meta --profile /path/to/profile.json --state-dir /path/to/state
+fenced plan --env project
+fenced model plan --live --env project
+fenced service status --env project
+fenced service start --env project cassandra
+fenced shell --env project --require-service cassandra
+fenced service stop --env project cassandra
+fenced stop --env project                # refuses active sessions
+fenced stop --env project --sessions     # explicitly terminates them
+fenced delete --env project              # retains private data
 ```
 
-An explicit profile requires its state directory; it never defaults to development
-state. The [profile schema](SPEC.md#setup-inputs) remains supported for custom
-images, service enrollment and multiple isolated environments. Existing ownership,
-conflict, mount and credential checks still apply.
-
-For a review, give meta the Shortcut story and PR references. Select the copied private workspace template once with
-`~/fenced/fenced template "$HOME/memty"` (on Mac, use its actual path, such as
-`$HOME/personal/memty`). New sessions mount it read-only at `$HOME/memty` in the
-container. The requested host tmux session must also exist. Review its generated request and
-run the returned host-side command through the launcher:
-
-```sh
-~/fenced/fenced exec story-setup apply /absolute/path/to/request.json \
-  --workspace-root "$HOME/workspace"
-```
-
-Follow the [story-setup guide](../extras/story-setup/README.md) for request review
-and handoff. After host setup completes, use `fenced story` at the story directory.
-Gateway feedback access does not require a successful full aggregate PR diff;
-compute full diffs from the local Git repository when needed.
+On-demand service stop leaves sessions running. Private home storage is mandatory;
+only Go module caches may use explicit pools. A shared home would allow one environment
+to plant startup code in another. See [the lifecycle contract](SPEC.md) for pool,
+retention/purge, service readiness, gateway and FoundationDB details.
 
 ## Maintain the installation
 
-Keep the selected commit and flake.lock. Do not auto-pull before launches. For an
-upgrade, review the new revision and profile compatibility first; changing source
-references or service configuration may need an explicit migration. Keep the old
-checkout/profile until the new setup is verified. Credentials and agent data stay
-outside Git and Nix's store.
-
-For Fenced development or an interactive sequence of host commands:
+Commit and review changes before installing. The owner performs real install and
+updates the protected gateway operator library path; implementation agents do not.
+Install retains only the last previous copy. It does not update running environments
+or refresh their agent-home context. Agent reference sources can be refreshed by an
+operator with `make install-agent-context` after selecting the intended home explicitly.
 
 ```sh
-"$HOME/.local/share/fenced/fenced" shell
-# Pinned host tools are now on PATH. Leave with:
-exit
+fenced host-shell
+# Pinned host tools are on PATH; exit returns to the original host shell.
 ```
-
-## Offline YAML model preview
-
-`fenced model validate --env NAME` and `fenced model plan --manifest /host/NAME.yaml`
-inspect the new manifest model without resource changes. These are additive;
-existing profile commands retain their behavior. See [the schema, protected-path
-requirements and examples](SPEC.md#manifest-and-environment-model-version-1).
-Workspaces from every manifest in `~/.config/fenced/environments` are protected
-automatically. Supply `--agent-writable /absolute/mount` for additional agent mounts. Optional
-`--record` and `--observed` accept protected offline snapshots, not legacy receipts.
-Pool ownership is read independently from `~/.local/state/fenced/pools/<name>.json`
-(or `--pool-directory`); environment records only reference pool names. Exit 2
-means invalid input; exit 3 emits a valid plan requiring conflict/identity resolution.
-Without observations the reported state is unknown. This preview does not migrate
-configuration or implement the new lifecycle commands.
-
-## Manifest environments
-
-Use existing native agent/proxy images and a local Docker context. Manifest generation
-does not build/pull images or enroll credentials. Store manifests outside all agent
-workspaces at `~/.config/fenced/environments/<name>.yaml`. Use the explicit lifecycle
-shown in [README](../README.md#manifest-environments); `model plan --live` inspects
-resources without changing them. The executor requires private storage. Use `--without-gateway` for base environments,
-or `--gateway-endpoint http://agent-gateway:8080` with an image containing `agentctl`
-and the [gateway host helpers](../extras/agent-gateway/README.md#manifest-environment-enrollment).
-Managed FoundationDB and other service capabilities fail with explicit diagnostics.
-Legacy profiles/settings/receipts are preserved and are never silently converted.
-
-`create` leaves supporting containers stopped; `start` or `shell --env NAME` verifies
-readiness. Shell auto-start never creates a missing environment. Stop retains volumes
-and refuses active sessions unless `--sessions` explicitly authorizes termination.
-Delete retains private data; `delete --purge` explicitly removes verified private
-volumes and retires the UUID. Pools and gateway provider resources are never environment
-deletion targets. Pool provisioning and live migration remain later work.
-
-To apply supported manifest edits: stop (explicit `--sessions` if needed), edit,
-create, then start or shell. Egress policy changes recreate the stopped proxy while
-preserving private data and the internal network; new grants take effect on start.
-Runtime, storage ownership, workspace root and capability mode changes require a
-new environment. Create/start never pull missing images automatically.
-
-Shared storage is explicit:
-
-```sh
-fenced pool create devcache --context colima
-fenced pool list
-# Set storage.gomodcache: shared:devcache; agenthome must remain private
-# in a new environment manifest, then create/start that environment.
-fenced pool remove devcache
-```
-
-Remove refuses while any environment record (including retained data) references
-that pool, or while any Docker container mounts it. Purge referencing environments
-first. Pool creation/removal retries resume journaled identities; they never adopt
-an unrelated volume with the same name. Environment delete/purge leaves pools alone.
-
-Gateway-enabled delete also retains its detached, empty internal network, preserving
-its enrollment for create/start. Purge removes that network. Foreign endpoints or
-stopped container references prevent retention/reuse until explicitly released.
-
-Pools contain only Go module cache data. Shared `agenthome` is refused: sharing a
-home would let one environment plant rc files or tools that execute in another.
-Each environment keeps its own private home and startup configuration.

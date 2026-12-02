@@ -53,6 +53,10 @@ def write(source):
 
 
 def main():
+    print('fenced template is retired; use context: [{source: PATH, name: NAME}] or fenced init --context-folder NAME=PATH.', file=sys.stderr)
+    return 2
+
+def legacy_main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('path', nargs='?', help='template directory; omit to show the current setting')
     parser.add_argument('--off', action='store_true', help='disable the mount for new profile sessions')

@@ -221,7 +221,7 @@ class EverydayInterfaceTests(unittest.TestCase):
 
     def test_custom_profile_never_defaults_to_development_state(self):
         with patch.object(h, 'load_profile') as load, contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(h.main(['plan', '--profile', '/custom.json', '--source', '/source']), 1)
+            self.assertEqual(h.main(['plan', '--profile', '/custom.json', '--source', '/source']), 2)
             load.assert_not_called()
 
     def test_modified_settings_require_explicit_migration(self):

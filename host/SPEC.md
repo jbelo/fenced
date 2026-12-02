@@ -1,8 +1,9 @@
 # Fenced host specification
 
 The [manifest model](#manifest-and-environment-model-version-1) below is the
-authoritative new model. The portable profile sections describe the unchanged
-legacy runtime, not an alternative manifest schema.
+authoritative model. The portable profile sections are historical implementation
+notes: their public CLI is retired by the slice-6 contract below. Legacy Makefile
+launchers remain separate, not an alternative manifest schema.
 
 ## Legacy portable host setup
 
@@ -187,9 +188,9 @@ resumes it; unrelated resources and active agent sessions are preserved.
 
 Implemented by `host/lib/fenced_model.py` and the additive `fenced model
 validate|plan` interface. This model supersedes earlier manifest proposals;
-legacy JSON profile commands above retain their existing behavior. No implicit
-profile conversion, lifecycle operation, manifest generation or deployment occurs.
-`fenced plan`, `init`, `start`, `stop`, `meta`, `story` and `shell` are unchanged.
+JSON-profile CLI commands are now retired with actionable errors. No implicit
+profile conversion occurs. Offline model tools remain read-only; lifecycle commands
+use the explicit manifest contract below.
 
 ### Vocabulary, identity and selection
 
@@ -504,41 +505,34 @@ Recommend explicit environment-kind dispatch during coexistence:
   Both kinds present, multiple candidates, or neither configured produce an
   actionable selection error. Never choose by cwd or resource names. Errors
   list names/paths only, not configuration contents or credentials.
-- The reused names `init` and `shell` require explicit CLI manifest selection to
-  take their new meanings during coexistence. `FENCED_ENV` or sole-manifest
-  discovery alone cannot reinterpret them. Bare `shell` remains the host shell;
-  bare `init` remains legacy initialization when a legacy default exists, otherwise
-  errors with the explicit new invocation. This exception is a proposed temporary
-  CLI compatibility rule, not a change to the model's selector.
+- `init` and `shell` require explicit CLI manifest selection. Bare invocations
+  explain their replacement; `host-shell` always means host tools.
 
-The table describes the proposed coexistence release, not current availability.
-“Manifest selected” includes the explicit-selector exception above.
+The slice-6 command table supersedes the earlier temporary coexistence policy.
 
-| Command | Legacy behavior retained | Manifest selected / new behavior |
-| --- | --- | --- |
-| `configure` | Generate legacy default JSON/settings as today | Reject manifest selectors; point to explicit `init` |
-| `init` | Create and start legacy resources as today | Generate manifest only; explicit `--env NEW` or `--manifest NEW_PATH` required |
-| `create` | Unsupported; explain legacy `init` | Allocate identity and instantiate stopped resources |
-| `start` | Start supporting services | Start created resources and establish readiness |
-| `stop [--sessions]` | Preserve existing legacy session behavior; reject new manifest-only flag | Refuse active sessions unless `--sessions`; otherwise stop supporting services |
-| `delete [--purge] [--sessions]` | Unsupported; no automatic legacy cleanup | Refuse active sessions unless `--sessions`; remove verified owned resources with accepted retention rules |
-| `plan` | Existing legacy read-only plan | Live read-only manifest plan; no apply or repair |
-| `validate` | Existing legacy validation | Offline manifest validation; runtime readiness is separate |
-| `meta`, `launch` | Workspace session, including existing alias | Actionable error directing to `shell --env NAME`; no silent alias switch |
-| `story [DIRECTORY]` | Existing story behavior | Actionable error directing to `shell --env NAME --story PATH` |
-| `shell` | Host tool shell, no arguments, unchanged | Agent session only with CLI manifest selector; optional `--story`; auto-start a created/stopped environment through the same readiness path as start |
-| `host-shell` | Additive alias for host tool shell | Always host tools; reject environment/session selectors |
-| `exec` | Host command with pinned tools | Unchanged, never a session command |
-| `doctor` | Host readiness checks | Unchanged; manifest execution performs its own readiness checks |
-| `upgrade-agent`, `refresh-service` | Existing explicit legacy operations | Reject; no conversion of receipts or implicit manifest service replacement |
-| `template` | Existing legacy configuration behavior | Reject manifest selectors pending a manifest-specific contract |
-| `model validate`, `model plan` | Independent offline model tools | Preserve offline inputs and exit codes; live observation is opt-in |
+| Command | Current behavior |
+| --- | --- |
+| `configure` | Error: use `init --env NAME`, then `create` |
+| `init` | Generate manifest only; explicit `--env NEW` or `--manifest NEW_PATH` |
+| `create` | Allocate identity and instantiate stopped resources |
+| `import-home` | Explicit one-time home import before first start |
+| `start` | Start automatic services and establish readiness |
+| `stop [--sessions]` | Refuse active sessions unless explicitly selected; stop services |
+| `delete [--purge] [--sessions]` | Verified removal with retention/purge and session protection |
+| `plan`, `validate` | Manifest plan/validation; missing selection points to manifest setup |
+| `meta`, `launch` | Error: use `shell --env NAME` |
+| `story` | Error: use `shell --env NAME --story PATH` |
+| `shell` | Explicit manifest agent session; auto-start created/stopped environment |
+| `host-shell` | Host tools only |
+| `exec`, `doctor`, `install` | Host tools/checks/protected installation, unchanged |
+| `upgrade-agent`, `refresh-service` | Error: edit manifest, stop, reconcile with create |
+| `template` | Error: use manifest context folders |
+| `--profile`, `--state-dir` | Error: JSON profiles retired, no conversion |
+| `model`, `pool`, `service` | Existing manifest model/storage/service interfaces |
 
-Errors identify the selected kind, explain the unsupported operation and show a
-valid next command. Legacy state directories and receipts are never searched as
-manifest records. Old installed direct launchers/Make targets retain their current
-behavior and do not become manifest executors. Their migration belongs to the
-Makefile story. No legacy deprecation/removal date is set here.
+No profile file or receipt is read by a retired command. Legacy Make targets/direct
+Makefile launchers are unchanged pending their separate retirement, never redirected
+silently into manifest environments.
 
 ### Manifest generation and a concrete flow
 
@@ -878,9 +872,9 @@ verified independent records/physical volumes before create; provisioning can fo
 Implementation must demonstrate the following with isolated fixtures and disposable
 owned resources; spec review alone is not runtime evidence:
 
-1. Legacy-only initialization/start/stop/shell and explicit profiles keep their
-   behavior. Coexistence, multiple manifests, invalid selectors and reused bare
-   names follow the dispatch table without silent fallback.
+1. Retired JSON-profile commands/selectors return actionable errors without reading
+   profiles or mutating resources. Multiple manifests, invalid selectors and reused
+   bare names follow the current dispatch table without silent fallback.
 2. Init produces model-valid YAML without Docker access, overwrite or UUID/state
    allocation. Unsafe policy paths and ambiguous destinations fail without writes.
 3. Live planning includes stopped sessions, foreign name collisions, orphan labels,
@@ -913,7 +907,7 @@ separate dependency for the end-to-end slice.
 
 | Decision | Contract / recommendation | Review status |
 | --- | --- | --- |
-| Command dispatch and reused names | Coexistence table, explicit CLI manifest opt-in for init/shell; defer removal of legacy behavior to migration | Accepted, unchanged |
+| Command dispatch and reused names | Explicit CLI manifest selection for init/shell; JSON-profile CLI retired in slice 6 with errors, no conversion | Updated by owner slice-6 decision |
 | Session names and story resolution | shell/--story and host-shell, deterministic name/path resolution and no implicit cwd story | Accepted, unchanged |
 | Active sessions on stop/delete | Refuse and list active owned sessions unless --sessions; explicit opt-in permits 30-second graceful stop then termination, never silent detach | Accepted |
 | Reconciliation and recovery | Stopped, session-free environments for in-place changes; journal create/delete/purge only; retry start/stop from observation and preserve persistent identity checks | Accepted |
@@ -1249,8 +1243,7 @@ retry loops. Readiness failures never report success. Lock contention exits 4;
 conflict/not-started/required-service-unavailable exits 3; Docker/readiness failure exits
 1; invalid input exits 2. Status reports per-service readiness in JSON.
 
-## Session context folders (2026-12-02)
-
+## Session context folders and one-time home import (2026-12-02)
 
 Optional manifest `context: [{source: PATH, name: NAME}]` declares live read-only
 session mounts at `/context/NAME`. `init --context-folder NAME=PATH` is repeatable.
@@ -1270,8 +1263,6 @@ home and never supplies host plugin code. Adding/removing/changing context is cl
 needed. Existing sessions keep their mounts; host file changes remain visible live.
 Recorded context is historical metadata and is not required to exist during record
 validation. Resource ownership and gateway contracts are unchanged.
-
-## One-time agent-home import (2026-12-02)
 
 `fenced import-home --env E --source-volume VOLUME` is an explicit host operation.
 Require an existing complete, stopped environment, no active sessions, a private empty
@@ -1302,3 +1293,16 @@ receipt with the home; purge removes it. Read-only live planning reports a pendi
 import as a conflict. Interrupted active helpers are discoverable owned sessions:
 explicit `stop --sessions`, then repeat import-home, permits recovery. No copy of an
 already running home, incremental merge, overwrite or automatic conversion is provided.
+
+## JSON-profile command retirement (2026-12-02)
+
+The public launcher no longer dispatches to JSON profiles. `--profile`/`--state-dir`,
+`configure`, `meta`, `story`, `launch`, `template`, `upgrade-agent`, `refresh-service`
+and legacy bare init/shell fail with actionable manifest commands (exit 2). Bare
+plan/validate/start/stop retain manifest selection when a manifest is available;
+otherwise they explain retirement and `init --env NAME`. Explicit manifest commands
+and `host-shell`, `exec`, `doctor`, `install`, `model`, `pool`, `service` remain.
+`exec` passes downstream arguments unchanged. Direct profile harness/upgrade/template
+CLI entry points also refuse. Internal legacy helpers and Makefile launchers remain
+for the separate Makefile retirement task; no existing profile is read or converted
+by the retired public commands.

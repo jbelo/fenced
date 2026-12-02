@@ -27,7 +27,7 @@ Image additions are separate from services: OpenSSL adds development libraries,
 FoundationDB adds clients, and Redpanda adds `rpk`. `go-agent-java` adds Java 25;
 `go-agent-all` combines these tools with the Java runtime, Terraform 1.11.4, and OpenBao 2.7.1 `bao`, without Clojure tooling.
 Check tool availability before assuming it exists.
-When configured by the operator, profile-aware launchers mount the host Memty template; `$HOME/memty` is a read-only host template.
+Manifest sessions may expose a Memty reference folder at `/context/memty` when the operator declares that name. Legacy Makefile launchers instead use read-only `$HOME/memty`.
 Read its guidance and copy only needed template content into an authorized
 writable story directory, preserving existing files. It contains project-specific
 references and skills, not just empty templates. Report a missing mount to the
@@ -63,3 +63,8 @@ These services may be optional and stopped. Report unavailable dependencies to t
 developer; sandbox agents cannot start them. Connection variables are supplied to
 sessions. XKS uses `$XKS_CA_FILE` for its public test CA and has no SSH endpoint in
 manifest environments. Legacy profiles retain their existing connections.
+
+Manifest sessions may expose operator-selected reference folders at `/context/<name>`.
+These are live read-only mounts, separate from `$HOME`; report missing context to the
+operator. Host edits appear immediately, while adding/removing a mount requires a new
+session. Manifest context does not use the legacy `/home/agent/memty` mount.

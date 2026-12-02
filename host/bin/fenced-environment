@@ -50,10 +50,7 @@ def main(argv=None):
                                    args.allow, args.without_gateway, args.gateway_endpoint, args.egress)), 'generation options belong to init')
             if args.action in ('meta', 'story', 'launch'): raise env.Conflict('manifest sessions use shell --env NAME [--story PATH]')
             model.require(args.action not in ('configure', 'refresh-service', 'upgrade-agent', 'template'),
-                          'command unavailable for manifest environments; legacy profile commands remain unchanged')
-            if not args.env and not args.manifest and not os.environ.get('FENCED_ENV'):
-                config = Path.home() / '.config/fenced'
-                model.require(not any(path.exists() for path in (config / 'settings.json', config / 'development.json', Path.home() / '.local/state/fenced/development-profile.json')), 'legacy and manifest configurations coexist; select --env or --profile explicitly')
+                          'command unavailable for manifest environments; JSON profiles are retired; use init/create/start/shell --env NAME')
             filename = model.select(args.env, args.manifest)
             if args.action in ('plan', 'validate'):
                 if args.action == 'plan': result, code = fenced_live.plan(filename)

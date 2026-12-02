@@ -6,6 +6,7 @@ import fcntl
 import importlib.machinery
 import importlib.util
 import json
+import sys
 from pathlib import Path
 
 loader = importlib.machinery.SourceFileLoader('harness', str(Path(__file__).parent / 'bin/fenced-harness'))
@@ -22,6 +23,10 @@ def validate_change(old, new):
 
 
 def main():
+    print('upgrade-agent is retired; edit image.reference in the manifest, stop and run fenced create --env NAME.', file=sys.stderr)
+    return 2
+
+def legacy_main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', required=True)
     parser.add_argument('--state-dir', required=True)
@@ -77,6 +82,6 @@ def main():
         print(json.dumps({'agent_image':runtime['images']['agent'], 'running_sessions':'unchanged', 'profile':str(profile)}))
 
 if __name__ == '__main__':
-    try: main()
+    try: sys.exit(main())
     except (h.Error, OSError, ValueError, KeyError, TypeError) as exc:
         raise SystemExit(str(exc))

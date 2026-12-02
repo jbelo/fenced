@@ -15,36 +15,24 @@ usage() {
   cat <<'HELP'
 Usage: fenced COMMAND [ARGS...]
 
-  install [--destination PATH] [--workspace PATH]  Install reviewed host code outside workspaces
-  configure --workspace PATH [--extra story-setup] [--image IMAGE]
-                         Configure a fresh default environment
-  template [PATH|--off]  Select or disable the read-only workspace template
-  service start|stop|status --env NAME [SERVICE]  Host-only managed-service control
-  pool create|list|remove  Explicit shared storage pools
-  model plan|validate    Inspect YAML (plan --live inspects Docker without changes)
-  init --env NEW         Generate a manifest (--workspace/--context/--image required)
+  init --env NAME        Generate a manifest (--workspace/--context/--image required)
+  create --env NAME      Create resources stopped
   import-home --env NAME --source-volume VOLUME  One-time import into an empty private home
-  create --env NAME      Create manifest resources stopped
+  start --env NAME       Start automatic services and check readiness
+  shell --env NAME       Agent session (--story PATH, --require-service NAME)
+  stop --env NAME [--sessions]  Stop services; explicit opt-in to terminate sessions
   delete --env NAME [--sessions] [--purge]  Retain private data unless purge is explicit
-  shell --env NAME       Start if stopped, then enter an agent session (--story PATH, --require-service NAME)
+  service start|stop|status --env NAME [SERVICE]  Host-only service control
+  pool create|list|remove  Explicit shared cache pools
+  model plan|validate    Inspect YAML (plan --live observes Docker)
+  plan|validate --env NAME  Plan or validate a manifest environment
   host-shell            Enter the pinned host tool shell
-  stop --env NAME [--sessions]  Stop manifest services (sessions require explicit opt-in)
-  plan                   Inspect the environment without changes
-  init                   Initialize its resources and start services
-  upgrade-agent --profile PATH --state-dir PATH --image IMAGE  Select a new agent image
-  refresh-service --service NAME  Reload changed service files by replacing its container
-  start|stop             Start or stop supporting services
-  meta                   Enter the workspace-level agent container
-  story [DIRECTORY]      Enter one story (default: current directory)
-  launch                 Alias for meta
-  shell                  Enter the pinned host tool shell
   exec COMMAND [ARGS...]  Run a host command with pinned tools
-  doctor [ARGS...]        Check host readiness
-  validate               Validate environment configuration
+  doctor [ARGS...]       Check host readiness
+  install [OPTIONS]     Install reviewed Fenced code outside workspaces
 
-Normal commands use your configured development environment. Advanced overrides:
---profile PATH --state-dir PATH (supply both). init/start/stop express consent to
-change resources; plan never applies changes. See host/INSTALL.md.
+Context folders: init --context-folder NAME=PATH (repeatable), read-only /context/NAME.
+JSON-profile commands/selectors are retired. See host/INSTALL.md for explicit migration.
 
 HELP
 }
@@ -60,29 +48,33 @@ fi
 manifest_cli=0
 legacy_cli=0
 for argument in "$@"; do
+  [[ "$command" != exec ]] || break
   case "$argument" in
     --) break ;;
     --env|--env=*|--manifest|--manifest=*) manifest_cli=1 ;;
     --profile|--profile=*|--state-dir|--state-dir=*) legacy_cli=1 ;;
   esac
 done
-if [[ "$manifest_cli" == 1 && "$legacy_cli" == 1 ]]; then
-  printf 'Cannot mix manifest and legacy profile selectors\n' >&2; exit 2
+if [[ "$legacy_cli" == 1 ]]; then
+  printf 'JSON profiles (--profile/--state-dir) are retired; use fenced init --env NAME, create --env NAME, then shell --env NAME. No conversion is performed.\n' >&2; exit 2
 fi
-manifest_dispatch=$manifest_cli
-if [[ "$legacy_cli" == 0 && "$command" != init && "$command" != shell ]]; then
-  manifests=("${HOME}/.config/fenced/environments/"*.yaml)
-  if [[ -n "${FENCED_ENV:-}" || -e "${manifests[0]}" ]]; then manifest_dispatch=1; fi
-fi
-case "$command" in create|delete|import-home) manifest_dispatch=1 ;; esac
-if [[ "$command" == host-shell ]]; then
-  [[ $# == 0 ]] || { printf 'host-shell takes no arguments\n' >&2; exit 2; }
-  command=shell
-  manifest_dispatch=0
-fi
-if [[ "$command" == shell && "$manifest_cli" == 0 && $# != 0 ]]; then
-  printf 'shell takes no arguments; use exec to run a command\n' >&2; exit 2
-fi
+case "$command" in
+  configure) printf 'configure is retired; use fenced init --env NAME, then fenced create --env NAME.\n' >&2; exit 2 ;;
+  meta|launch) printf '%s is retired; use fenced shell --env NAME.\n' "$command" >&2; exit 2 ;;
+  story) printf 'story is retired; use fenced shell --env NAME --story PATH.\n' >&2; exit 2 ;;
+  template) printf 'template is retired; declare context folders or use init --context-folder NAME=PATH.\n' >&2; exit 2 ;;
+  upgrade-agent|refresh-service) printf '%s is retired; edit the manifest, stop the environment and reconcile with fenced create --env NAME.\n' "$command" >&2; exit 2 ;;
+  init|shell)
+    if [[ "$manifest_cli" == 0 && "${1:-}" != --help && "${1:-}" != -h ]]; then
+      printf 'Use fenced %s --env NAME (or --manifest PATH). For a host shell use fenced host-shell. Legacy commands do not run.\n' "$command" >&2; exit 2
+    fi ;;
+  plan|validate|start|stop)
+    manifests=("${HOME}/.config/fenced/environments/"*.yaml)
+    if [[ "$manifest_cli" == 0 && -z "${FENCED_ENV:-}" && ! -e "${manifests[0]}" && "${1:-}" != --help && "${1:-}" != -h ]]; then
+      printf 'Legacy %s is retired; generate a manifest with fenced init --env NAME, then use fenced %s --env NAME.\n' "$command" "$command" >&2; exit 2
+    fi ;;
+  host-shell) [[ $# == 0 ]] || { printf 'host-shell takes no arguments\n' >&2; exit 2; } ;;
+esac
 if ! command -v nix >/dev/null 2>&1; then
   for setup in /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh "$HOME/.nix-profile/etc/profile.d/nix.sh"; do
     if [[ -r "$setup" ]]; then
@@ -104,32 +96,12 @@ nix_ref="$checkout#host"
 [[ ! -f "$checkout/.fenced-install.json" ]] || nix_ref="path:$checkout#host"
 nix_args=(--extra-experimental-features 'nix-command flakes' develop --no-update-lock-file "$nix_ref")
 case "$command" in
-  install|pool|service|model|exec|doctor) ;; # These entry points never dispatch by environment kind.
-  *)
-    if [[ "$manifest_dispatch" == 1 ]]; then
-      exec nix "${nix_args[@]}" --command fenced-environment "$command" "$@"
-    fi ;;
-esac
-case "$command" in
   install) exec nix "${nix_args[@]}" --command python3 "$checkout/host/install.py" --source "$checkout" "$@" ;;
   service) exec nix "${nix_args[@]}" --command fenced-service "$@" ;;
   pool) exec nix "${nix_args[@]}" --command fenced-pool "$@" ;;
   model) exec nix "${nix_args[@]}" --command fenced-model "$@" ;;
-  shell) export PATH="$checkout:$PATH"; exec nix "${nix_args[@]}" ;;
+  host-shell) export PATH="$checkout:$PATH"; exec nix "${nix_args[@]}" ;;
   exec) exec nix "${nix_args[@]}" --command "$@" ;;
-  upgrade-agent) exec nix "${nix_args[@]}" --command python3 "$checkout/host/upgrade-agent.py" --source "$checkout" "$@" ;;
-  template) exec nix "${nix_args[@]}" --command python3 "$checkout/extras/memty/host-bin/fenced-memty" "$@" ;;
   doctor) exec nix "${nix_args[@]}" --command fenced-doctor "$@" ;;
-  meta|launch) exec nix "${nix_args[@]}" --command fenced-harness launch --source "$checkout" "$@" ;;
-  story)
-    story_args=()
-    if [[ $# -gt 0 && "$1" != -* ]]; then
-      story_args=(--start-dir "$1")
-      shift
-    fi
-    exec nix "${nix_args[@]}" --command fenced-harness launch --source "$checkout" --session-kind story "${story_args[@]}" "$@"
-    ;;
-  init|start|stop|refresh-service) exec nix "${nix_args[@]}" --command fenced-harness "$command" --source "$checkout" --apply "$@" ;;
-  validate) exec nix "${nix_args[@]}" --command fenced-harness validate "$@" ;;
-  *) exec nix "${nix_args[@]}" --command fenced-harness "$command" --source "$checkout" "$@" ;;
+  *) exec nix "${nix_args[@]}" --command fenced-environment "$command" "$@" ;;
 esac

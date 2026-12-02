@@ -32,19 +32,21 @@ class TemplateTests(unittest.TestCase):
         return subprocess.run(['bash', '-ec', script, 'test', str(ROOT)],
                               env=dict(os.environ, HOME=str(self.home), **env), capture_output=True)
 
-    def test_setting_and_readonly_profile_mount(self):
+    def test_setting_is_protected_but_profile_hook_is_retired(self):
         m.write(m.validate(self.source))
         result = self.hook(FENCED_PROFILE_LAUNCH='1', MEMTY_SOURCE='/untrusted-override')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(('type=bind,src='+str(self.source)+',target=/home/agent/memty,readonly').encode(), result.stdout.split(b'\0'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b'retired', result.stderr)
+        self.assertNotIn(b'--mount', result.stdout)
         self.assertEqual(m.setting_file().stat().st_mode & 0o777, 0o600)
         self.assertEqual(set(json.loads(m.setting_file().read_text())), {'source'})
 
-    def test_absent_and_off_do_not_use_legacy_default(self):
+    def test_retired_profile_hook_never_falls_back_to_legacy_default(self):
         for configured in (False, True):
             if configured:m.write(None)
             result = self.hook(FENCED_PROFILE_LAUNCH='1', MEMTY_SOURCE=str(self.source))
-            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b'retired', result.stderr)
             self.assertNotIn(b'--mount', result.stdout)
 
     def test_invalid_setting_fails_before_launch(self):

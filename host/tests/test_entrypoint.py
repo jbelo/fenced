@@ -31,15 +31,12 @@ class EntrypointTests(unittest.TestCase):
         return subprocess.run([str(entry or self.checkout / 'fenced'), *args],
                               cwd=self.root, env=self.env, text=True, capture_output=True)
 
-    def test_harness_paths_and_cwd(self):
-        r = self.run_entry('plan', '--profile', 'profile with spaces.json', '--state-dir', 'state dir')
-        self.assertEqual(r.returncode, 0, r.stderr)
-        data = json.loads(r.stdout)
-        self.assertEqual(data['cwd'], str(self.root.resolve()))
-        self.assertEqual(data['args'], ['--extra-experimental-features', 'nix-command flakes',
-            'develop', '--no-update-lock-file', str(self.checkout.resolve()) + '#host',
-            '--command', 'fenced-harness', 'plan', '--source', str(self.checkout.resolve()),
-            '--profile', 'profile with spaces.json', '--state-dir', 'state dir'])
+    def test_manifest_paths_and_cwd(self):
+        r=self.run_entry('plan','--manifest','manifest with spaces.yaml')
+        self.assertEqual(r.returncode,0,r.stderr)
+        data=json.loads(r.stdout)
+        self.assertEqual(data['cwd'],str(self.root.resolve()))
+        self.assertEqual(data['args'][-4:],['fenced-environment','plan','--manifest','manifest with spaces.yaml'])
 
     def test_exec_preserves_arguments_and_exit(self):
         self.env['FAKE_EXIT'] = '17'
@@ -47,6 +44,11 @@ class EntrypointTests(unittest.TestCase):
         self.assertEqual(r.returncode, 17)
         self.assertEqual(json.loads(r.stdout)['args'][-3:], ['printf', '%s', '$(touch unsafe); two words'])
         self.assertFalse((self.root / 'unsafe').exists())
+
+    def test_exec_preserves_downstream_profile_options(self):
+        r=self.run_entry('exec','tool','--profile','application-profile','--state-dir','application-state')
+        self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual(json.loads(r.stdout)['args'][-5:],['tool','--profile','application-profile','--state-dir','application-state'])
 
     def test_relative_symlink(self):
         link = self.root / 'shortcut'
@@ -73,20 +75,16 @@ class EntrypointTests(unittest.TestCase):
         self.assertEqual(args[-5:], ['--command', 'fenced-model', 'plan', '--env', 'company'])
 
     def test_shell_and_validate(self):
-        shell = json.loads(self.run_entry('shell').stdout)['args']
-        self.assertNotIn('--command', shell)
-        validate = json.loads(self.run_entry('validate', '--profile', 'p.json').stdout)['args']
-        self.assertEqual(validate[-4:], ['fenced-harness', 'validate', '--profile', 'p.json'])
+        self.assertNotIn('--command',json.loads(self.run_entry('host-shell').stdout)['args'])
+        self.assertEqual(self.run_entry('shell').returncode,2)
+        self.assertEqual(self.run_entry('validate','--profile','p.json').returncode,2)
 
-    def test_normal_commands_select_actions_without_requiring_apply(self):
-        for action in ('init', 'start', 'stop'):
-            r = self.run_entry(action)
-            args = json.loads(r.stdout)['args']
-            self.assertEqual(args[-5:], ['fenced-harness', action, '--source', str(self.checkout.resolve()), '--apply'])
-        args = json.loads(self.run_entry('meta').stdout)['args']
-        self.assertEqual(args[-4:], ['fenced-harness', 'launch', '--source', str(self.checkout.resolve())])
-        args = json.loads(self.run_entry('story', 'stories/a b', '--no-tmux').stdout)['args']
-        self.assertEqual(args[-5:], ['--session-kind', 'story', '--start-dir', 'stories/a b', '--no-tmux'])
+    def test_normal_commands_require_manifest_and_never_legacy_apply(self):
+        for action in ('init','start','stop','plan','validate','meta','story','launch','configure'):
+            self.assertEqual(self.run_entry(action).returncode,2)
+        args=json.loads(self.run_entry('start','--env','dev').stdout)['args']
+        self.assertEqual(args[-4:],['fenced-environment','start','--env','dev'])
+        self.assertNotIn('--apply',args)
 
     def test_explicit_manifest_dispatch_and_host_alias(self):
         for action in ('init', 'create', 'start', 'stop', 'shell'):
@@ -100,9 +98,9 @@ class EntrypointTests(unittest.TestCase):
         directory = Path(self.env['HOME']) / '.config/fenced/environments'; directory.mkdir(parents=True)
         (directory / 'dev.yaml').write_text('{}')
         self.assertIn('fenced-environment', json.loads(self.run_entry('start').stdout)['args'])
-        self.assertIn('fenced-harness', json.loads(self.run_entry('init').stdout)['args'])
-        self.assertNotIn('--command', json.loads(self.run_entry('shell').stdout)['args'])
-        self.assertIn('fenced-harness', json.loads(self.run_entry('start', '--profile', 'legacy', '--state-dir', 'state').stdout)['args'])
+        self.assertEqual(self.run_entry('init').returncode,2)
+        self.assertEqual(self.run_entry('shell').returncode,2)
+        self.assertEqual(self.run_entry('start','--profile','legacy','--state-dir','state').returncode,2)
 
 
 if __name__ == '__main__':
