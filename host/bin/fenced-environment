@@ -27,6 +27,7 @@ def main(argv=None):
     p.add_argument('--require-service', action='append', default=[])
     p.add_argument('--story'); p.add_argument('--no-tmux', action='store_true')
     p.add_argument('--workspace'); p.add_argument('--writable', action='append')
+    p.add_argument('--context-folder', action='append')
     p.add_argument('--context'); p.add_argument('--image'); p.add_argument('--proxy-image')
     p.add_argument('--egress', choices=['none', 'proxy']); p.add_argument('--allow', action='append')
     p.add_argument('--without-gateway', action='store_true'); p.add_argument('--gateway-endpoint')
@@ -43,7 +44,7 @@ def main(argv=None):
         if args.action == 'init':
             result = env.generate(args)
         else:
-            model.require(not any((args.workspace, args.writable, args.context, args.image, args.proxy_image,
+            model.require(not any((args.workspace, args.writable, args.context, args.context_folder, args.image, args.proxy_image,
                                    args.allow, args.without_gateway, args.gateway_endpoint, args.egress)), 'generation options belong to init')
             if args.action in ('meta', 'story', 'launch'): raise env.Conflict('manifest sessions use shell --env NAME [--story PATH]')
             model.require(args.action not in ('configure', 'refresh-service', 'upgrade-agent', 'template'),

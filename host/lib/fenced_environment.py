@@ -76,6 +76,12 @@ def generate(args):
              'image': {'reference': args.image, 'tools': ['agentctl'] if capabilities else []},
              'storage': {'agenthome': 'private', 'gomodcache': 'private'},
              'egress': egress, 'capabilities': capabilities}
+    if getattr(args, 'context_folder', None):
+        value['context'] = []
+        for entry in args.context_folder:
+            m.require('=' in entry, '--context-folder requires NAME=PATH')
+            name, source = entry.split('=', 1)
+            value['context'].append({'name':name, 'source':source})
     roots = m.workspace_boundaries(writable=[root])
     # Validate outside the workspace; temporary file is not a registered manifest.
     for boundary in roots:
@@ -322,7 +328,7 @@ class Environment:
             require(journal['verb'] == 'create' and journal['target_digest'] == state.manifest_digest(self.manifest), 'different operation pending')
         else:
             observed, sessions, plan = self.observation()
-            changed = self.record['manifest'] != self.manifest
+            changed = m.resource_manifest(self.record['manifest']) != m.resource_manifest(self.manifest)
             if changed:
                 require(not any(r['active'] for r in sessions) and
                         not any(r['kind'] == 'container' and r['status'] == 'running' for r in observed['resources']) and
@@ -546,7 +552,7 @@ class Environment:
         self.marker(False)
         self.preflight()
         observed, sessions, plan = self.observation()
-        require(self.record['manifest'] == self.manifest, 'manifest changed; reconcile with create before start')
+        require(m.resource_manifest(self.record['manifest']) == m.resource_manifest(self.manifest), 'manifest changed; reconcile with create before start')
         expected = {(r['kind'], r['name']) for r in m.desired(self.name, self.manifest)}
         require(expected <= {(r['kind'], r['name']) for r in observed['resources']}, 'environment incomplete or retained; run create/recovery first')
         self.check_config()
@@ -751,7 +757,7 @@ class Environment:
         require(not self.snapshot['operation'], 'pending operation; resume recovery first')
         self.preflight()
         observed, sessions, plan = self.observation()
-        require(self.record['manifest'] == self.manifest, 'manifest changed; reconcile with create first')
+        require(m.resource_manifest(self.record['manifest']) == m.resource_manifest(self.manifest), 'manifest changed; reconcile with create first')
         self.check_config()
         keys = [k for k,c in self.manifest['capabilities'].items() if c['mode'] == 'managed']
         require(key is None or key in keys, 'unknown managed service: ' + str(key))
@@ -792,7 +798,7 @@ class Environment:
             writes = [selected]
         self.preflight()
         observed, sessions, plan = self.observation()
-        require(self.record['manifest'] == self.manifest, 'manifest changed; reconcile before launching')
+        require(m.resource_manifest(self.record['manifest']) == m.resource_manifest(self.manifest), 'manifest changed; reconcile before launching')
         expected = {(r['kind'], r['name']) for r in m.desired(self.name, self.manifest)}
         require(expected <= {(r['kind'], r['name']) for r in observed['resources']},
                 'environment incomplete or retained; run create/recovery before shell')
@@ -828,6 +834,8 @@ class Environment:
                 '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:rw,mode=1777', '--tmpfs', '/run:rw',
                 '--network', self.resource('internal')['name'], '--mount', f'type=bind,src={root},dst=/workspace,readonly',
                 '--workdir', '/workspace/' + str(selected.relative_to(root)), '--env', 'HOME=/home/agent']
+        for folder in self.manifest.get('context', []):
+            args += ['--mount', f'type=bind,src={folder["source"]},dst=/context/{folder["name"]},readonly,bind-recursive=disabled']
         for path in writes:
             require(',' not in str(path), 'workspace path cannot contain Docker mount separators')
             args += ['--mount', f'type=bind,src={path},dst=/workspace/{path.relative_to(root)}']

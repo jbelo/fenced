@@ -1248,3 +1248,26 @@ service health. This is an explicit admission gate, not interception of arbitrar
 retry loops. Readiness failures never report success. Lock contention exits 4;
 conflict/not-started/required-service-unavailable exits 3; Docker/readiness failure exits
 1; invalid input exits 2. Status reports per-service readiness in JSON.
+
+## Session context folders (2026-12-02)
+
+
+Optional manifest `context: [{source: PATH, name: NAME}]` declares live read-only
+session mounts at `/context/NAME`. `init --context-folder NAME=PATH` is repeatable.
+Relative sources resolve against the manifest directory; `~` expands on the host.
+Names use the manifest's simple-name grammar and must be unique. Sources must be
+existing operator-owned directories without symlink components, group/world write
+permission or untrusted ancestors. Reject overlap (in either direction) with writable
+workspace subtrees, the executing host-code tree, the manifest, protected system
+paths and host configuration/state/credential directories (`~/.config`, `~/.local`,
+`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, `~/.agents`, `~/.codex`,
+`~/.claude`). Other registered writable workspace mounts are considered too.
+
+Each session revalidates the selected policy and mounts sources read-only with nested
+bind mounts disabled. Context creates no Docker resources, never enters the writable
+home and never supplies host plugin code. Adding/removing/changing context is classified
+`new-sessions-only`, excluded from resource-manifest equality: no create/reconcile is
+needed. Existing sessions keep their mounts; host file changes remain visible live.
+Recorded context is historical metadata and is not required to exist during record
+validation. Resource ownership and gateway contracts are unchanged.
+

@@ -171,7 +171,7 @@ def domain_rule(value):
 
 def normalize(value, filename, writable=(), descriptors=None, snapshot=False):
     p = copy.deepcopy(value)
-    fields(p, ('version', 'runtime', 'workspace', 'image', 'storage', 'egress', 'capabilities'))
+    fields(p, ('version', 'runtime', 'workspace', 'image', 'storage', 'egress', 'capabilities'), ('context',))
     require(type(p['version']) is int and p['version'] == 1, 'unsupported manifest version')
     fields(p['runtime'], ('context',))
     name(p['runtime']['context'])
@@ -187,6 +187,12 @@ def normalize(value, filename, writable=(), descriptors=None, snapshot=False):
         writes.append(str(child.relative_to(root)))
     require(len(writes) == len(set(writes)), 'duplicate canonical writable path')
     p['workspace'] = {'root': str(root), 'writable': sorted(writes)}
+    if p.get('context'):
+        from fenced_context import normalize as normalize_context
+        p['context'] = normalize_context(p['context'], filename, p['workspace'], snapshot)
+    elif 'context' in p:
+        require(type(p['context']) is list, 'context must be a list')
+        del p['context']
     # Conservative: do not keep security policy anywhere in its own agent workspace,
     # even a currently read-only subtree. Additional mounts come from trusted host input.
     if not snapshot:
@@ -335,12 +341,19 @@ def desired(environment, p, descriptors=None):
     return result
 
 
+def resource_manifest(manifest):
+    return {k:v for k,v in manifest.items() if k != 'context'}
+
+
 def changes(before, after):
     if before is None:
         return [{'field': '*', 'class': 'new-environment'}]
     result = []
-    for key in after:
-        if before.get(key) != after[key]:
+    for key in sorted(set(before) | set(after)):
+        if before.get(key) != after.get(key):
+            if key == 'context':
+                result.append({'field': key, 'class': 'new-sessions-only'})
+                continue
             identity_change = key in ('runtime', 'storage') or (key == 'workspace' and before[key]['root'] != after[key]['root'])
             classification = 'new-environment-required' if identity_change else 'in-place'
             result.append({'field': key, 'class': classification})
@@ -393,7 +406,7 @@ def plan(environment, manifest, record=None, observations=None, session=None, po
         for pool in pool_references:
             name(pool)
         before = record['manifest']
-        require(type(before) is dict and set(before) == set(manifest), 'invalid prior manifest snapshot')
+        require(type(before) is dict and set(resource_manifest(before)) == set(resource_manifest(manifest)), 'invalid prior manifest snapshot')
         require(type(before['capabilities']) is dict, 'invalid prior capabilities')
         require(type(record['resources']) is list, 'record resources must be a list')
         for item in record['resources']:
