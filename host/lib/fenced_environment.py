@@ -797,7 +797,11 @@ class Environment:
         require(expected <= {(r['kind'], r['name']) for r in observed['resources']},
                 'environment incomplete or retained; run create/recovery before shell')
         marker = self.snapshot['runtime']
-        if not marker or not marker['started']:
+        # The model falls back to optional-container status when there are no
+        # automatic services. That alone must never trigger environment startup.
+        automatic_stopped = plan['state'] == 'stopped' and any(
+            r['kind'] == 'container' and not self.on_demand(r['role']) for r in observed['resources'])
+        if not marker or not marker['started'] or automatic_stopped:
             self.start()
         else:
             try: self.ready()

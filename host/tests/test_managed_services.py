@@ -66,6 +66,42 @@ class ManagedServiceTests(fixtures.EnvironmentTests):
         self.assertTrue(self.docker.objects['container',m.resource_name('dev','openbao')]['State']['Running'])
         self.execute('stop'); self.execute('start')
         self.assertFalse(self.docker.objects['container',m.resource_name('dev','openbao')]['State']['Running'])
+    def test_shell_recovers_externally_stopped_automatic_service_on_first_attempt(self):
+        self.manifest['capabilities']['openbao'].pop('start')
+        self.path.write_text(json.dumps(self.manifest))
+        self.execute('create'); self.execute('start')
+        raw = self.docker.objects['container',m.resource_name('dev','openbao')]
+        self.docker.call('container','stop',raw['Id'])
+        marker = self.instance().directory/'runtime.json'
+        self.assertTrue(json.loads(marker.read_text())['started'])
+        original_start = e.Environment.start
+        with patch.object(e.Environment,'start',autospec=True,side_effect=original_start) as start:
+            session = self.execute('session',command='true')
+            self.assertEqual(start.call_count,1)
+        self.assertTrue(raw['State']['Running'])
+        self.assertTrue(self.docker.objects['container',session['name']]['State']['Running'])
+        self.assertTrue(json.loads(marker.read_text())['started'])
+    def test_stopped_optional_service_does_not_trigger_shell_autostart(self):
+        # Cover both mixed services and the model's optional-only status fallback.
+        for automatic in (False, True):
+            with self.subTest(automatic=automatic):
+                if automatic:
+                    self.manifest['capabilities']['redpanda'] = {'mode':'managed'}
+                    self.path.write_text(json.dumps(self.manifest))
+                self.execute('create'); self.execute('start')
+                self.execute('service',action='start',key='openbao')
+                raw = self.docker.objects['container',m.resource_name('dev','openbao')]
+                self.docker.call('container','stop',raw['Id'])
+                marker = self.instance().directory/'runtime.json'
+                before = marker.read_bytes()
+                original_start = e.Environment.start
+                with patch.object(e.Environment,'start',autospec=True,side_effect=original_start) as start:
+                    session = self.execute('session',command='true')
+                    start.assert_not_called()
+                self.assertFalse(raw['State']['Running'])
+                self.assertTrue(self.docker.objects['container',session['name']]['State']['Running'])
+                self.assertEqual(marker.read_bytes(),before)
+                self.execute('delete',sessions=True,purge=True)
     def test_start_requires_environment_started(self):
         self.execute('create')
         with self.assertRaisesRegex(e.Conflict,'not started'):self.execute('service',action='start',key='openbao')
