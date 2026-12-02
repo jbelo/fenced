@@ -94,12 +94,15 @@ class EntrypointTests(unittest.TestCase):
         self.assertNotIn('--command', json.loads(self.run_entry('host-shell').stdout)['args'])
         self.assertEqual(self.run_entry('start', '--env', 'dev', '--profile', 'legacy').returncode, 2)
 
-    def test_manifest_discovery_never_reinterprets_bare_init_or_shell(self):
+    def test_manifest_discovery_selects_shell_but_never_init(self):
         directory = Path(self.env['HOME']) / '.config/fenced/environments'; directory.mkdir(parents=True)
         (directory / 'dev.yaml').write_text('{}')
         self.assertIn('fenced-environment', json.loads(self.run_entry('start').stdout)['args'])
         self.assertEqual(self.run_entry('init').returncode,2)
-        self.assertEqual(self.run_entry('shell').returncode,2)
+        self.assertEqual(json.loads(self.run_entry('shell').stdout)['args'][-2:], ['fenced-environment','shell'])
+        self.env['FENCED_ENV'] = 'dev'
+        self.assertEqual(self.run_entry('shell').returncode,0)
+        self.assertEqual(self.run_entry('init').returncode,2)
         self.assertEqual(self.run_entry('start','--profile','legacy','--state-dir','state').returncode,2)
 
 

@@ -505,8 +505,8 @@ Recommend explicit environment-kind dispatch during coexistence:
   Both kinds present, multiple candidates, or neither configured produce an
   actionable selection error. Never choose by cwd or resource names. Errors
   list names/paths only, not configuration contents or credentials.
-- `init` and `shell` require explicit CLI manifest selection. Bare invocations
-  explain their replacement; `host-shell` always means host tools.
+- `init` requires explicit CLI manifest selection for a new identity. `shell` uses
+  `--env`, then `FENCED_ENV`, then the sole manifest; `host-shell` means host tools.
 
 The slice-6 command table supersedes the earlier temporary coexistence policy.
 
@@ -907,7 +907,7 @@ separate dependency for the end-to-end slice.
 
 | Decision | Contract / recommendation | Review status |
 | --- | --- | --- |
-| Command dispatch and reused names | Explicit CLI manifest selection for init/shell; JSON-profile CLI retired in slice 6 with errors, no conversion | Updated by owner slice-6 decision |
+| Command dispatch and reused names | Explicit new identity for init; shell uses --env, FENCED_ENV, sole manifest; JSON-profile CLI retired with errors, no conversion | Updated by owner slice-6 decision |
 | Session names and story resolution | shell/--story and host-shell, deterministic name/path resolution and no implicit cwd story | Accepted, unchanged |
 | Active sessions on stop/delete | Refuse and list active owned sessions unless --sessions; explicit opt-in permits 30-second graceful stop then termination, never silent detach | Accepted |
 | Reconciliation and recovery | Stopped, session-free environments for in-place changes; journal create/delete/purge only; retry start/stop from observation and preserve persistent identity checks | Accepted |
@@ -1298,8 +1298,10 @@ already running home, incremental merge, overwrite or automatic conversion is pr
 
 The public launcher no longer dispatches to JSON profiles. `--profile`/`--state-dir`,
 `configure`, `meta`, `story`, `launch`, `template`, `upgrade-agent`, `refresh-service`
-and legacy bare init/shell fail with actionable manifest commands (exit 2). Bare
-plan/validate/start/stop retain manifest selection when a manifest is available;
+and bare init fail with actionable manifest commands (exit 2). Init requires an
+explicit new name (--env or --manifest), even with FENCED_ENV or a sole manifest.
+Shell follows --env, FENCED_ENV, then sole manifest selection; ambiguous selection
+is an error. Bare shell/plan/validate/start/stop retain manifest selection when a manifest is available;
 otherwise they explain retirement and `init --env NAME`. Explicit manifest commands
 and `host-shell`, `exec`, `doctor`, `install`, `model`, `pool`, `service` remain.
 `exec` passes downstream arguments unchanged. Direct profile harness/upgrade/template

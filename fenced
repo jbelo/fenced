@@ -19,7 +19,7 @@ Usage: fenced COMMAND [ARGS...]
   create --env NAME      Create resources stopped
   import-home --env NAME --source-volume VOLUME  One-time import into an empty private home
   start --env NAME       Start automatic services and check readiness
-  shell --env NAME       Agent session (--story PATH, --require-service NAME)
+  shell [--env NAME]     Agent session (--story PATH, --require-service NAME)
   stop --env NAME [--sessions]  Stop services; explicit opt-in to terminate sessions
   delete --env NAME [--sessions] [--purge]  Retain private data unless purge is explicit
   service start|stop|status --env NAME [SERVICE]  Host-only service control
@@ -64,11 +64,11 @@ case "$command" in
   story) printf 'story is retired; use fenced shell --env NAME --story PATH.\n' >&2; exit 2 ;;
   template) printf 'template is retired; declare context folders or use init --context-folder NAME=PATH.\n' >&2; exit 2 ;;
   upgrade-agent|refresh-service) printf '%s is retired; edit the manifest, stop the environment and reconcile with fenced create --env NAME.\n' "$command" >&2; exit 2 ;;
-  init|shell)
+  init)
     if [[ "$manifest_cli" == 0 && "${1:-}" != --help && "${1:-}" != -h ]]; then
       printf 'Use fenced %s --env NAME (or --manifest PATH). For a host shell use fenced host-shell. Legacy commands do not run.\n' "$command" >&2; exit 2
     fi ;;
-  plan|validate|start|stop)
+  shell|plan|validate|start|stop)
     manifests=("${HOME}/.config/fenced/environments/"*.yaml)
     if [[ "$manifest_cli" == 0 && -z "${FENCED_ENV:-}" && ! -e "${manifests[0]}" && "${1:-}" != --help && "${1:-}" != -h ]]; then
       printf 'Legacy %s is retired; generate a manifest with fenced init --env NAME, then use fenced %s --env NAME.\n' "$command" "$command" >&2; exit 2
