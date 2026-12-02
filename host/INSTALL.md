@@ -45,7 +45,10 @@ Replace old checkout aliases/symlinks in your shell configuration yourself; an a
 can take precedence over PATH. The installer does not overwrite `~/.local/bin/fenced`.
 The checkout may be moved or removed after installation. Keep a separate trusted
 checkout for upgrades and builds; run `./fenced install` there after selecting the
-next reviewed commit. Do not install while Fenced commands or gateway helpers are
+next reviewed commit. Running `fenced install` from PATH when it resolves to the
+installed copy is refused before invoking Nix or changing the installation. Changing
+your working directory does not select a source checkout: invoke that checkout’s
+`./fenced install` explicitly. Do not install while Fenced commands or gateway helpers are
 running: publication replaces the tree, and imports already in progress are not an
 upgrade transaction. The installer serializes competing installs. On repeat, it
 preserves the previous tree under `.fenced-previous-<uuid>` beside the destination;

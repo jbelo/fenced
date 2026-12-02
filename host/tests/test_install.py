@@ -63,6 +63,14 @@ class InstallTests(unittest.TestCase):
         code = 'import sys;sys.path.insert(0,sys.argv[1]);import fenced_state,fenced_model;from pathlib import Path;assert Path(fenced_state.__file__).parent==Path(sys.argv[1]);assert Path(fenced_model.__file__).parent==Path(sys.argv[1])'
         subprocess.run([sys.executable, '-c', code, second['fenced_lib']], check=True)
 
+    def test_installed_source_refused_before_git_or_destination_changes(self):
+        (self.source / installer.MARKER).write_text('{}')
+        with patch.object(installer, 'git') as git:
+            with self.assertRaisesRegex(ValueError, 'not the installed copy'):
+                installer.install(self.source, self.target)
+            git.assert_not_called()
+        self.assertFalse(self.target.exists())
+
     def test_only_latest_managed_previous_copy_survives(self):
         installer.install(self.source, self.target)
         old = Path(installer.install(self.source, self.target)['previous_install'])

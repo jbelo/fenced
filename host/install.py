@@ -83,6 +83,8 @@ def prune_previous(destination, keep, roots):
 
 def install(source, destination, writable=()):
     source = Path(source).resolve(strict=True)
+    model.require(not (source / MARKER).exists(),
+                  "install must run from a Fenced Git checkout, not the installed copy; run ./fenced install from the reviewed checkout")
     destination = Path(os.path.abspath(Path(destination).expanduser()))
     model.require(git(source, 'rev-parse', '--show-toplevel').decode().strip() == str(source),
                   'install source must be the Fenced Git checkout root')

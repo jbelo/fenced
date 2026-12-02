@@ -59,6 +59,10 @@ if [[ "$legacy_cli" == 1 ]]; then
   printf 'JSON profiles (--profile/--state-dir) are retired; use fenced init --env NAME, create --env NAME, then shell --env NAME. No conversion is performed.\n' >&2; exit 2
 fi
 case "$command" in
+  install)
+    if [[ -e "$checkout/.fenced-install.json" ]]; then
+      printf 'Install must run from a Fenced Git checkout, not the installed copy. Select the reviewed revision there and run ./fenced install. No installation changed.\n' >&2; exit 2
+    fi ;;
   configure) printf 'configure is retired; use fenced init --env NAME, then fenced create --env NAME.\n' >&2; exit 2 ;;
   meta|launch) printf '%s is retired; use fenced shell --env NAME.\n' "$command" >&2; exit 2 ;;
   story) printf 'story is retired; use fenced shell --env NAME --story PATH.\n' >&2; exit 2 ;;

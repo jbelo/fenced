@@ -70,6 +70,17 @@ class EntrypointTests(unittest.TestCase):
             str(self.checkout.resolve() / 'host/install.py'), '--source', str(self.checkout.resolve()),
             '--destination', 'outside workspace'])
 
+    def test_installed_install_refuses_before_nix_even_from_checkout(self):
+        (self.checkout / '.fenced-install.json').write_text('{}')
+        link = self.bin / 'fenced'; link.symlink_to(self.checkout / 'fenced')
+        result = subprocess.run(['fenced', 'install'], cwd=self.checkout,
+                                env=self.env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('Git checkout', result.stderr)
+        self.assertIn('./fenced install', result.stderr)
+        self.assertEqual(result.stdout, '')  # Fake Nix would print its invocation.
+        self.assertEqual((self.checkout / '.fenced-install.json').read_text(), '{}')
+
     def test_model_is_additive(self):
         args = json.loads(self.run_entry('model', 'plan', '--env', 'company').stdout)['args']
         self.assertEqual(args[-5:], ['--command', 'fenced-model', 'plan', '--env', 'company'])
