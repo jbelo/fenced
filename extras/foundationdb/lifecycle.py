@@ -187,6 +187,18 @@ exec fdbserver -p {v['address']}:4500 -l 0.0.0.0:4500 -C {DATA}/fdb.cluster -d {
                            + 'test "$(cat /tmp/fenced-fdb-init-output)" = ' + shlex.quote(exists) + '; fi',
                            network=self.env.resource('internal')['name'])
 
+    def ready_once(self):
+        """Admission/status probe only: never initializes or journals a database."""
+        v = self.identity()
+        require(v['initialized'], 'FoundationDB is not initialized; start it from the host')
+        raw = self.env.docker.inspect('container', [self.env.resource(KEY)['id']])[0]
+        require(raw['State']['Running'], 'FoundationDB is not running')
+        status = self.status()
+        processes = status.get('cluster', {}).get('processes', {})
+        require(status.get('client', {}).get('database_status', {}).get('available') is True and
+                processes and all(p.get('version') == v['server_version'] for p in processes.values()),
+                'FoundationDB is not ready')
+
     def ready(self):
         self.verify_tools()
         v = self.identity()

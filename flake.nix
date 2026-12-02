@@ -14,7 +14,7 @@
           hostPython = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
           tools = with pkgs; [
             bashInteractive git tmux neovim hostPython rsync gnumake docker-client
-            openssh coreutils findutils gnused gnugrep gawk
+            openssh openssl coreutils findutils gnused gnugrep gawk
           ];
           toolPath = lib.makeBinPath tools;
           # Keep the legacy install layout, including sibling launchers and hooks.
@@ -58,6 +58,7 @@
                 install -m 0644 ${./host/lib/fenced_observe.py} "$out/lib/fenced_observe.py"
                 install -m 0644 ${./host/lib/fenced_live.py} "$out/lib/fenced_live.py"
                 install -m 0644 ${./host/lib/fenced_pools.py} "$out/lib/fenced_pools.py"
+                install -m 0644 ${./host/lib/fenced_managed_services.py} "$out/lib/fenced_managed_services.py"
                 install -m 0644 ${./host/lib/fenced_environment.py} "$out/lib/fenced_environment.py"
                 ${lib.concatMapStrings (dir: if builtins.pathExists (dir + "/host-profile.json") then "install -m 0644 ${dir}/host-profile.json $out/lib/host-extras/${builtins.baseNameOf dir}.json\n" else "") extraDirs}
                 ${lib.concatMapStrings (dir: if builtins.pathExists (dir + "/host-profile.py") then "install -m 0644 ${dir}/host-profile.py $out/lib/host-extras/${builtins.baseNameOf dir}.py\n" else "") extraDirs}

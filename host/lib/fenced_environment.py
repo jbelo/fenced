@@ -8,6 +8,8 @@ import platform
 import re
 import shlex
 import subprocess
+import sys
+import stat
 import tempfile
 import time
 import uuid
@@ -137,6 +139,20 @@ class Docker(observer.Docker):
         return value['Id']
 
 
+def trusted_plugin(path, roots):
+    """Operator checkout or immutable root-owned package, never agent input."""
+    raw = Path(os.path.abspath(path)); resolved = raw.resolve(strict=True)
+    m.require(raw == resolved, 'plugin paths must not use symlinks')
+    info = resolved.stat()
+    m.require(stat.S_ISREG(info.st_mode) and info.st_uid in (0, os.getuid()) and
+              not info.st_mode & 0o022 and (info.st_uid == 0 or info.st_nlink == 1), 'untrusted plugin file')
+    for parent in resolved.parents:
+        p = parent.stat(); sticky = p.st_uid == 0 and bool(p.st_mode & stat.S_ISVTX)
+        m.require(p.st_uid in (0, os.getuid()) and (not p.st_mode & 0o022 or sticky), 'untrusted plugin ancestor')
+    for root in roots:
+        m.require(not m.within(resolved, Path(root).resolve()), 'plugin is inside an agent-writable workspace')
+
+
 def capability_adapters(environment):
     """Extra code is packaged beside its descriptor, never loaded from operator data."""
     base = Path(__file__).resolve().parent
@@ -145,8 +161,15 @@ def capability_adapters(environment):
     result = {}
     for descriptor in descriptors:
         source = descriptor.with_suffix('.py') if installed.is_dir() else descriptor.parent / 'lifecycle.py'
-        if not source.is_file(): continue
-        key = json.loads(descriptor.read_text())['id']
+        trusted_plugin(descriptor, environment.roots)
+        item = m.catalog()[json.loads(descriptor.read_text())['id']]
+        key = item['id']
+        if not source.is_file():
+            if 'service' in item:
+                from fenced_managed_services import Adapter
+                result[key] = Adapter(environment, key, item)
+            continue
+        trusted_plugin(source, environment.roots)
         spec = importlib.util.spec_from_file_location('fenced_extra_' + key, source)
         module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
         result[key] = module.Adapter(environment)
@@ -340,6 +363,8 @@ class Environment:
                 (r['status'] not in ('created', 'exited', 'dead') or (r['labels'].get(observer.PREFIX + 'role') == 'session' and r['status'] not in ('exited', 'dead')))
                 for r in inventory), 'stop services and sessions before resuming reconciliation')
         self.guard_create(self.docker.scan(), desired, journal)
+        for key in self.manifest['capabilities']:
+            getattr(self.adapters[key], 'prepare_create', lambda: None)()
         for key in set(journal.get('source_manifest', self.manifest)['capabilities']) - set(self.manifest['capabilities']):
             require(key in self.adapters, 'missing adapter for capability removal')
             self.adapters[key].detach()
@@ -500,9 +525,13 @@ class Environment:
         finally:
             self.docker.call('container', 'rm', '--force', cid)
 
+    def on_demand(self, key):
+        return self.manifest['capabilities'].get(key, {}).get('start') == 'on-demand'
+
     def ready(self):
         self.check_config()
-        for key in self.manifest['capabilities']: self.adapters[key].ready()
+        for key in self.manifest['capabilities']:
+            if not self.on_demand(key): self.adapters[key].ready()
         if self.manifest['egress']['mode'] == 'proxy':
             proxy = self.resource('egress')
             raw = self.docker.inspect('container', [proxy['name']])[0]
@@ -540,7 +569,8 @@ class Environment:
         require(all(re.fullmatch(r'[a-zA-Z0-9_.+-]+', tool) for tool in tools), 'unsupported tool declaration for base environment')
         self.ephemeral('; '.join('command -v ' + shlex.quote(tool) + ' >/dev/null' for tool in tools))
         for r in observed['resources']:
-            if r['kind'] == 'container' and r['status'] != 'running': self.docker.call('container', 'start', r['id'])
+            if r['kind'] == 'container' and r['status'] != 'running' and not self.on_demand(r['role']):
+                self.docker.call('container', 'start', r['id'])
         self.ready()
         self.marker(True)
         return {'name': self.name, 'started': True}
@@ -716,7 +746,41 @@ class Environment:
         require(not missing, 'verified survivors stopped; missing recorded resources still require recovery: ' + ', '.join(missing))
         return {'name': self.name, 'stopped': True, 'sessions': session_results}
 
-    def session(self, story=None, command=None):
+    def service(self, action, key=None):
+        require(self.record is not None, 'environment absent; run create first')
+        require(not self.snapshot['operation'], 'pending operation; resume recovery first')
+        self.preflight()
+        observed, sessions, plan = self.observation()
+        require(self.record['manifest'] == self.manifest, 'manifest changed; reconcile with create first')
+        self.check_config()
+        keys = [k for k,c in self.manifest['capabilities'].items() if c['mode'] == 'managed']
+        require(key is None or key in keys, 'unknown managed service: ' + str(key))
+        if action != 'status':
+            require(key is not None, 'select a managed service')
+            if action == 'start':
+                require(self.snapshot['runtime'] and self.snapshot['runtime']['started'], 'environment is not started; run fenced start first')
+            r = next((r for r in observed['resources'] if r['role'] == key and r['kind'] == 'container'), None)
+            require(r is not None, 'service resource missing; run create/recovery first')
+            if action == 'stop':
+                if r['status'] == 'running': self.docker.call('container', 'stop', '--time', '10', r['id'])
+                return {'name': self.name, 'service': key, 'status': 'stopped'}
+            self.adapters[key].attach()
+            if r['status'] != 'running': self.docker.call('container', 'start', r['id'])
+            try: self.adapters[key].ready()
+            except (Conflict, m.Error) as exc:
+                raise observer.InspectionError(key + ': readiness failed; inspect service logs') from exc
+            return {'name': self.name, 'service': key, 'status': 'ready'}
+        result = []
+        for k in ([key] if key else keys):
+            r = next((r for r in observed['resources'] if r['role'] == k and r['kind'] == 'container'), None)
+            status = 'missing' if r is None else r['status']
+            if status == 'running':
+                try: getattr(self.adapters[k], 'ready_once', self.adapters[k].ready)(); status = 'ready'
+                except (Conflict, observer.InspectionError, m.Error): status = 'unhealthy'
+            result.append({'service': k, 'status': status, 'start': 'on-demand' if self.on_demand(k) else 'with-environment'})
+        return {'name': self.name, 'services': result}
+
+    def session(self, story=None, command=None, required_services=()):
         require(self.record is not None, 'environment absent; run create first')
         root = Path(self.manifest['workspace']['root'])
         writes = [root / w for w in self.manifest['workspace']['writable']]
@@ -733,13 +797,27 @@ class Environment:
         require(expected <= {(r['kind'], r['name']) for r in observed['resources']},
                 'environment incomplete or retained; run create/recovery before shell')
         marker = self.snapshot['runtime']
-        if not marker or not marker['started'] or plan['state'] == 'stopped':
+        if not marker or not marker['started']:
             self.start()
         else:
             try: self.ready()
             except (Conflict, observer.InspectionError, state.Busy, m.Error, OSError, ValueError):
                 self.marker(False)
                 raise
+        for key in required_services:
+            require(key in self.manifest['capabilities'] and self.manifest['capabilities'][key]['mode'] == 'managed', 'unknown managed service: ' + key)
+            try: getattr(self.adapters[key], 'ready_once', self.adapters[key].ready)()
+            except (Conflict, observer.InspectionError, m.Error) as exc:
+                raise Conflict(key + ': required service is not ready; on the host run fenced service start --env ' + self.name + ' ' + key) from exc
+        optional = []
+        for key in self.manifest['capabilities']:
+            if not self.on_demand(key): continue
+            try:
+                getattr(self.adapters[key], 'ready_once', self.adapters[key].ready)()
+                health = 'ready'
+            except (Conflict, observer.InspectionError, m.Error): health = 'stopped/unhealthy'
+            optional.append(key + ': ' + health)
+        if optional: print('Optional services: ' + '; '.join(optional) + '. Control them from the host with fenced service.', file=sys.stderr)
         uid = str(uuid.uuid4()); name = m.resource_name(self.name, 'session', uid)
         args = ['container', 'create', '--name', name, *self.labels('session', session=uid),
                 '--interactive', '--tty', '--user', f'{os.getuid()}:{os.getgid()}', '--read-only', '--cap-drop', 'ALL',
@@ -754,7 +832,9 @@ class Environment:
         if self.manifest['egress']['mode'] == 'proxy':
             for key in ('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy'):
                 args += ['--env', key + '=http://fenced-proxy:3128']
-            args += ['--env', 'NO_PROXY=localhost,127.0.0.1', '--env', 'NODE_USE_ENV_PROXY=1']
+            aliases = [self.adapters[k].d['alias'] for k in self.manifest['capabilities'] if hasattr(self.adapters[k], 'd')]
+            bypass = ','.join(['localhost', '127.0.0.1', *aliases])
+            args += ['--env', 'NO_PROXY=' + bypass, '--env', 'no_proxy=' + bypass, '--env', 'NODE_USE_ENV_PROXY=1']
         for key in self.manifest['capabilities']:
             for variable in self.adapters[key].session_environment(): args += ['--env', variable]
         script = command or 'export PATH="$HOME/.local/bin:$PATH"; if command -v tmux >/dev/null; then tmux new-session -A -s agent; fi; exec bash'

@@ -130,13 +130,16 @@ def catalog():
     result = {}
     for path in sorted(paths):
         item = read_data(path)
-        fields(item, ('id', 'modes', 'tools', 'data', 'versioned'), ('retain_internal_network',))
+        fields(item, ('id', 'modes', 'tools', 'data', 'versioned'), ('retain_internal_network', 'service'))
         require(type(item.get('retain_internal_network', False)) is bool, 'invalid network retention descriptor')
         key = name(item['id'])
         require(key not in result, 'duplicate capability descriptor')
         require(set(strings(item['modes'])) <= {'managed', 'external'}, 'invalid capability modes')
         strings(item['tools'])
         require(type(item['data']) is bool and type(item['versioned']) is bool, 'invalid capability descriptor')
+        if 'service' in item:
+            from fenced_managed_services import validate_descriptor
+            validate_descriptor(item)
         result[key] = item
     return result
 
@@ -224,10 +227,17 @@ def normalize(value, filename, writable=(), descriptors=None, snapshot=False):
         require(key in descriptors, 'unsupported capability; install its model descriptor')
         desc = descriptors[key]
         require(type(config) is dict and config.get('mode') in desc['modes'], key + ': unsupported mode (managed gateway is not implemented)')
+        if config['mode'] == 'managed' and 'service' in desc:
+            for field in ('image', 'version'):
+                if field == 'image' or desc['versioned']:
+                    config.setdefault(field, desc['service'][field])
         keys = ['mode', 'image' if config['mode'] == 'managed' else 'endpoint']
         if desc['versioned']:
             keys.append('version')
-        fields(config, keys)
+        fields(config, keys, ('start',) if config['mode'] == 'managed' else ())
+        if 'start' in config:
+            require(config['start'] in ('with-environment', 'on-demand'), 'start must be with-environment or on-demand')
+            if config['start'] == 'with-environment': del config['start']
         if config['mode'] == 'managed':
             image(config['image'])
         else:
@@ -237,6 +247,8 @@ def normalize(value, filename, writable=(), descriptors=None, snapshot=False):
             require(type(config['version']) is str and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', config['version']), 'capability version must be a quoted x.y.z string')
         needed = [tool.format(version=config.get('version', '')) for tool in desc['tools']]
         require(set(needed) <= set(p['image']['tools']), key + ': image.tools missing ' + ', '.join(sorted(set(needed) - set(p['image']['tools']))))
+    aliases = [descriptors[k]['service']['alias'] for k in p['capabilities'] if 'service' in descriptors[k]]
+    require(len(aliases) == len(set(aliases)), 'duplicate managed service alias')
     return p
 
 
@@ -470,7 +482,9 @@ def plan(environment, manifest, record=None, observations=None, session=None, po
     elif any(k not in actual for k in expected):
         state = 'partial'
     else:
-        statuses = {v['status'] for v in owned_observed if v['kind'] == 'container'}
+        containers = [v for v in owned_observed if v['kind'] == 'container']
+        automatic = [v for v in containers if manifest['capabilities'].get(v['role'], {}).get('start') != 'on-demand']
+        statuses = {v['status'] for v in (automatic or containers)}
         state = ('created' if not statuses or statuses == {'created'} else 'running' if statuses == {'running'}
                  else 'stopped' if statuses == {'stopped'} else 'partial')
     requirements = sorted({t.format(version=c.get('version', '')) for key, c in manifest['capabilities'].items() for t in descriptors[key]['tools']})

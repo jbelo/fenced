@@ -19,12 +19,13 @@ Usage: fenced COMMAND [ARGS...]
   configure --workspace PATH [--extra story-setup] [--image IMAGE]
                          Configure a fresh default environment
   template [PATH|--off]  Select or disable the read-only workspace template
+  service start|stop|status --env NAME [SERVICE]  Host-only managed-service control
   pool create|list|remove  Explicit shared storage pools
   model plan|validate    Inspect YAML (plan --live inspects Docker without changes)
   init --env NEW         Generate a manifest (--workspace/--context/--image required)
   create --env NAME      Create manifest resources stopped
   delete --env NAME [--sessions] [--purge]  Retain private data unless purge is explicit
-  shell --env NAME       Start if stopped, then enter an agent session (--story PATH)
+  shell --env NAME       Start if stopped, then enter an agent session (--story PATH, --require-service NAME)
   host-shell            Enter the pinned host tool shell
   stop --env NAME [--sessions]  Stop manifest services (sessions require explicit opt-in)
   plan                   Inspect the environment without changes
@@ -49,7 +50,7 @@ HELP
 command=${1:---help}
 case "$command" in
   -h|--help|help) usage; exit 0 ;;
-  install|pool|model|configure|template|shell|host-shell|exec|doctor|validate|plan|init|create|delete|launch|meta|story|start|stop|refresh-service|upgrade-agent) shift ;;
+  install|pool|service|model|configure|template|shell|host-shell|exec|doctor|validate|plan|init|create|delete|launch|meta|story|start|stop|refresh-service|upgrade-agent) shift ;;
   *) printf 'Unknown command: %s\n' "$command" >&2; usage >&2; exit 2 ;;
 esac
 if [[ "$command" == exec && $# == 0 ]]; then
@@ -102,7 +103,7 @@ nix_ref="$checkout#host"
 [[ ! -f "$checkout/.fenced-install.json" ]] || nix_ref="path:$checkout#host"
 nix_args=(--extra-experimental-features 'nix-command flakes' develop --no-update-lock-file "$nix_ref")
 case "$command" in
-  install|pool|model|exec|doctor) ;; # These entry points never dispatch by environment kind.
+  install|pool|service|model|exec|doctor) ;; # These entry points never dispatch by environment kind.
   *)
     if [[ "$manifest_dispatch" == 1 ]]; then
       exec nix "${nix_args[@]}" --command fenced-environment "$command" "$@"
@@ -110,6 +111,7 @@ case "$command" in
 esac
 case "$command" in
   install) exec nix "${nix_args[@]}" --command python3 "$checkout/host/install.py" --source "$checkout" "$@" ;;
+  service) exec nix "${nix_args[@]}" --command fenced-service "$@" ;;
   pool) exec nix "${nix_args[@]}" --command fenced-pool "$@" ;;
   model) exec nix "${nix_args[@]}" --command fenced-model "$@" ;;
   shell) export PATH="$checkout:$PATH"; exec nix "${nix_args[@]}" ;;

@@ -1,0 +1,77 @@
+{
+  "id": "redpanda",
+  "modes": [
+    "managed"
+  ],
+  "tools": [],
+  "data": true,
+  "versioned": true,
+  "service": {
+    "schema": 1,
+    "image": "docker.redpanda.com/redpandadata/redpanda:v26.1.6",
+    "version": "26.1.6",
+    "user": "101:101",
+    "alias": "redpanda",
+    "ports": {
+      "kafka": 9092
+    },
+    "entrypoint": [
+      "/entrypoint.sh"
+    ],
+    "command": [
+      "redpanda",
+      "start",
+      "--config",
+      "/tmp/redpanda.yaml",
+      "--overprovisioned",
+      "--smp",
+      "1",
+      "--memory",
+      "512M",
+      "--reserve-memory",
+      "0M",
+      "--node-id",
+      "0",
+      "--check=false",
+      "--kafka-addr",
+      "internal://0.0.0.0:9092",
+      "--advertise-kafka-addr",
+      "internal://{alias}:9092",
+      "--rpc-addr",
+      "0.0.0.0:33145",
+      "--advertise-rpc-addr",
+      "{alias}:33145"
+    ],
+    "environment": {},
+    "tmpfs": [
+      {
+        "path": "/tmp",
+        "mode": "1777",
+        "size_mb": 256
+      }
+    ],
+    "readiness": {
+      "exec": [
+        "rpk",
+        "cluster",
+        "info",
+        "-X",
+        "brokers=127.0.0.1:9092"
+      ],
+      "run_in": "service",
+      "timeout_seconds": 10,
+      "interval_seconds": 2,
+      "attempts": 60
+    },
+    "session": {
+      "environment": {
+        "KAFKA_BROKERS": "{alias}:{port.kafka}"
+      }
+    },
+    "data": {
+      "mount": "/var/lib/redpanda/data",
+      "uid": 101,
+      "gid": 101
+    }
+  }
+}

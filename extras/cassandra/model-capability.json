@@ -1,0 +1,70 @@
+{
+  "id": "cassandra",
+  "modes": [
+    "managed"
+  ],
+  "tools": [],
+  "data": true,
+  "versioned": true,
+  "service": {
+    "schema": 1,
+    "image": "cassandra:4.1.10",
+    "version": "4.1.10",
+    "user": "999:999",
+    "alias": "cassandra",
+    "ports": {
+      "cql": 9042
+    },
+    "entrypoint": [
+      "/bin/sh"
+    ],
+    "command": [
+      "-ec",
+      "mkdir -p /var/lib/cassandra/tmp; cp -R /etc/cassandra /tmp/config; exec /usr/local/bin/docker-entrypoint.sh cassandra -f"
+    ],
+    "environment": {
+      "CASSANDRA_CONF": "/tmp/config",
+      "CASSANDRA_CLUSTER_NAME": "public_api",
+      "CASSANDRA_ENDPOINT_SNITCH": "GossipingPropertyFileSnitch",
+      "CASSANDRA_DC": "datacenter1",
+      "CASSANDRA_NUM_TOKENS": "1",
+      "JVM_OPTS": "-Xms1G -Xmx1G -Dcassandra.skip_wait_for_gossip_to_settle=0 -Dcassandra.initial_token=0 -Djava.io.tmpdir=/var/lib/cassandra/tmp -Djna.tmpdir=/var/lib/cassandra/tmp"
+    },
+    "tmpfs": [
+      {
+        "path": "/tmp",
+        "mode": "1777",
+        "size_mb": 256
+      },
+      {
+        "path": "/var/log/cassandra",
+        "mode": "1777",
+        "size_mb": 128
+      }
+    ],
+    "readiness": {
+      "exec": [
+        "cqlsh",
+        "127.0.0.1",
+        "9042",
+        "-e",
+        "SELECT release_version FROM system.local;"
+      ],
+      "run_in": "service",
+      "timeout_seconds": 10,
+      "interval_seconds": 2,
+      "attempts": 60
+    },
+    "session": {
+      "environment": {
+        "CASSANDRA_HOST": "{alias}",
+        "CASSANDRA_PORT": "{port.cql}"
+      }
+    },
+    "data": {
+      "mount": "/var/lib/cassandra",
+      "uid": 999,
+      "gid": 999
+    }
+  }
+}

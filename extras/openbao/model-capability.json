@@ -1,0 +1,56 @@
+{
+  "id": "openbao",
+  "modes": [
+    "managed"
+  ],
+  "tools": [],
+  "data": false,
+  "versioned": true,
+  "service": {
+    "schema": 1,
+    "image": "quay.io/openbao/openbao:2.7.1",
+    "version": "2.7.1",
+    "user": "100:1000",
+    "alias": "openbao",
+    "ports": {
+      "http": 8200
+    },
+    "entrypoint": [
+      "bao"
+    ],
+    "command": [
+      "server",
+      "-dev",
+      "-dev-no-store-token",
+      "-dev-listen-address=0.0.0.0:8200",
+      "-dev-root-token-id=local-openbao-dev-only"
+    ],
+    "environment": {
+      "HOME": "/tmp",
+      "BAO_ADDR": "http://127.0.0.1:8200"
+    },
+    "tmpfs": [
+      {
+        "path": "/tmp",
+        "mode": "1777",
+        "size_mb": 256
+      }
+    ],
+    "readiness": {
+      "exec": [
+        "bao",
+        "status"
+      ],
+      "run_in": "service",
+      "timeout_seconds": 10,
+      "interval_seconds": 2,
+      "attempts": 60
+    },
+    "session": {
+      "environment": {
+        "BAO_ADDR": "http://{alias}:{port.http}",
+        "BAO_TOKEN": "local-openbao-dev-only"
+      }
+    }
+  }
+}

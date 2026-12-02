@@ -1159,3 +1159,92 @@ contract and failure behavior. External FoundationDB remains refused (owner defe
 it to a separate ticket). Container-specific create/configuration checks, tool
 verification and session setup are adapter hooks; ownership and deletion stay in the
 executor. Removed capabilities retain their private data records until purge.
+
+## Managed-service plugins and on-demand control (accepted 2026-12-02)
+
+Descriptors and optional `lifecycle.py` hooks load only from the executing Fenced
+checkout or installed package. There is no manifest/workspace plugin search path.
+Before executing a hook, validate the descriptor and hook as protected host inputs,
+outside every configured agent workspace. Installing or editing a plugin is a host
+operator action; a manifest can select a packaged capability, never supply code.
+
+A descriptor keeps `id`, `modes`, `tools`, `data`, `versioned` and may add `service`:
+
+```yaml
+service:
+  schema: 1
+  image: cassandra:4.1.10
+  version: "4.1.10"
+  alias: cassandra
+  ports: {cql: 9042}              # internal connection metadata, not published ports
+  user: "999:999"
+  entrypoint: [/bin/sh]          # zero or one executable; empty uses image default
+  command: [-ec, "..."]         # argv; empty uses image default
+  environment: {}               # service environment
+  data:                         # present exactly when descriptor data is true
+    mount: /var/lib/cassandra
+    uid: 999
+    gid: 999
+  tmpfs: [{path: /tmp, mode: "1777", size_mb: 256}]
+  readiness:
+    exec: [cqlsh, "{alias}", "{port.cql}", -e, "SELECT release_version FROM system.local;"]
+    run_in: service              # service or isolated agent-network probe
+    timeout_seconds: 10
+    interval_seconds: 2
+    attempts: 60
+  session:
+    environment: {CASSANDRA_HOST: "{alias}"}
+```
+
+Only `{alias}`, `{port.NAME}` and `{environment_id}` substitutions are supported.
+Unknown keys, unsafe/overlapping mount paths and arbitrary launch flags are rejected.
+No generic files, config volumes, public-files export or file templating in schema 1.
+XKS's packaged hook owns its TLS/settings and public CA handoff. It excludes SSH,
+uses only generated test certificates and public test credentials, and preserves its
+private SoftHSM fixture data. FoundationDB keeps its protocol-specific adapter.
+
+Core creates services on the environment's internal network only, with read-only
+root, all capabilities dropped and no-new-privileges. No published ports, host bind
+mounts, devices, privileged mode, added capabilities or upstream attachment. Private
+service volumes retain on delete and are removed only by purge. They never use pools.
+Images must already exist locally; no implicit image pull or registry authentication.
+Image/version defaults resolve into the normalized manifest. Explicit overrides are
+allowed; changing a persistent service's version requires explicit migration.
+
+```yaml
+capabilities:
+  cassandra:
+    mode: managed
+    start: on-demand             # default: with-environment
+```
+
+`start` is accepted only for managed capabilities, including FoundationDB. Explicit
+`with-environment` canonicalizes to the omitted default, preserving older records.
+Create provisions all declared containers stopped. Environment start starts automatic
+services only; repeated start preserves an already-running on-demand service.
+Environment stop stops all services; a subsequent start leaves on-demand ones stopped.
+A stopped optional container does not imply a failed/incomplete environment.
+
+Host commands (no sandbox-triggered service helper):
+
+```text
+fenced service start --env E NAME
+fenced service stop --env E NAME
+fenced service status --env E [NAME]
+fenced shell --env E --require-service NAME [--require-service OTHER] -- COMMAND...
+```
+
+Service start requires an already-created, started environment and waits for readiness;
+it never starts the environment implicitly. Service stop is idempotent, preserves data,
+never touches sessions, never refuses because sessions exist, and has no `--sessions`
+flag. Existing clients may see connection errors. Environment stop/delete retain their
+existing session protection. Every service operation uses the environment lock.
+
+Admission checks automatic services. An unhealthy, failed or stopped on-demand service
+never blocks an unrelated session or clears the environment's admission marker.
+`--require-service` checks the named service and refuses with an actionable host command
+if unavailable; it never auto-starts it. Status and the session summary report optional
+service health. This is an explicit admission gate, not interception of arbitrary client
+retry loops. Readiness failures never report success. Lock contention exits 4;
+conflict/not-started/required-service-unavailable exits 3; Docker/readiness failure exits
+1; invalid input exits 2. Status reports per-service readiness in JSON.
