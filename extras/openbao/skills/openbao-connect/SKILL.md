@@ -94,3 +94,10 @@ Report missing service, credentials, initialization, unsealing, secret mounts,
 policies, or data to the developer. Do not provision or reset them to make a
 readiness check pass. Secret writes, authentication configuration, and policy
 changes need task authorization. Never assume dev-mode data persists.
+
+## Manifest environment connection
+
+In manifest environments the endpoint is `openbao:8200`. The service may be
+on demand and stopped: report unavailable services to the developer, rather than
+retrying indefinitely. Agents cannot provision or start it. Use session-provided
+connection variables when present.

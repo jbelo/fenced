@@ -7,7 +7,7 @@ description: Use the local TLS/SigV4 XKS test proxy, configure client trust, and
 
 Use the developer's overrides when supplied; these are local harness defaults, not live service status. Report missing services, tools, schemas, or credentials to the developer. Container provisioning and persistent-state cleanup remain host responsibilities.
 
-The local test proxy supports full root SSH access via `xks-test-proxy-ssh`
+Legacy Makefile setups of the local test proxy support full root SSH access via `xks-test-proxy-ssh`
 (requires a current base agent image with numeric-UID SSH support)
 (installed in `$HOME/.local/bin`). It uses a dedicated key with host-key checking
 disabled for this local development connection
@@ -53,3 +53,10 @@ XKS TLS errors, tell the developer which zone needs its trust configuration
 checked. KMS signs with its own zone; FRA therefore needs a matching `de-fra-1`
 proxy configuration supplied by the developer, not this GVA default. No private
 keys or server settings are part of this guide.
+
+## Manifest environment connection
+
+In manifest environments the endpoint is `xks-proxy.test:19443`. The service may be
+on demand and stopped: report unavailable services to the developer, rather than
+retrying indefinitely. Agents cannot provision or start it. Use session-provided
+connection variables when present. Use `$XKS_CA_FILE` as the public TLS trust anchor; no SSH connection is supplied.

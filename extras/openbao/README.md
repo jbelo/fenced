@@ -199,3 +199,27 @@ agent-hosted HTTP TokenReview fixture. Temporary containers/volumes were removed
 HTTPS helper routing/trust is documented but that separate helper-TLS mode was not
 exercised by this test. The named TLS service and its installed CA/token were then
 provisioned separately; existing HTTP consumers were not restarted or modified.
+
+## Manifest environments
+
+Enable `openbao: {mode: managed}` under `capabilities`; packaged image/version
+defaults are resolved into the manifest. HTTP dev mode; token `local-openbao-dev-only` is a public test fixture. No persistent data.
+
+To make it optional use `start: on-demand` (recommended for Cassandra). On the host:
+
+```sh
+fenced create --env E
+fenced start --env E
+fenced service start --env E openbao
+fenced service status --env E openbao
+fenced shell --env E --require-service openbao
+fenced service stop --env E openbao
+```
+
+Service stop leaves sessions running. Optional service failures do not block unrelated
+sessions. Environment stop stops all services; the next environment start leaves
+on-demand services stopped. Internal endpoint: `openbao:8200`. No host ports are
+published; no upstream network, added capabilities or writable root filesystem.
+Delete retains private data; `delete --purge` removes it. Recreate reuses retained
+data. Version changes of persistent services require explicit migration. Existing
+Make targets above remain the legacy workflow; do not mix them with these resources.

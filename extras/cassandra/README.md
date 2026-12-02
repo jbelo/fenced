@@ -83,3 +83,27 @@ Use different container and volume names for independent databases. Carry the
 same container overrides when applying application schemas and during lifecycle
 commands. The historical cluster name `public_api` is retained for compatibility
 with existing data volumes; it does not imply an application dependency.
+
+## Manifest environments
+
+Enable `cassandra: {mode: managed}` under `capabilities`; packaged image/version
+defaults are resolved into the manifest. Single-node Cassandra with private retained data. Configuration/logs use tmpfs; JVM native extraction uses the private data volume, preserving read-only root and noexec tmpfs.
+
+To make it optional use `start: on-demand` (recommended for Cassandra). On the host:
+
+```sh
+fenced create --env E
+fenced start --env E
+fenced service start --env E cassandra
+fenced service status --env E cassandra
+fenced shell --env E --require-service cassandra
+fenced service stop --env E cassandra
+```
+
+Service stop leaves sessions running. Optional service failures do not block unrelated
+sessions. Environment stop stops all services; the next environment start leaves
+on-demand services stopped. Internal endpoint: `cassandra:9042`. No host ports are
+published; no upstream network, added capabilities or writable root filesystem.
+Delete retains private data; `delete --purge` removes it. Recreate reuses retained
+data. Version changes of persistent services require explicit migration. Existing
+Make targets above remain the legacy workflow; do not mix them with these resources.

@@ -164,3 +164,27 @@ make -f extras/redpanda/Makefile redpanda-clean-data
 - `Dockerfile` only adds the `rpk` CLI for debugging and broker inspection.
 - The default broker listener is internal-only and advertised as `go-agent-redpanda:9092`.
 - If a project uses testcontainers by default, set its external Kafka environment variables to force use of this long-lived broker.
+
+## Manifest environments
+
+Enable `redpanda: {mode: managed}` under `capabilities`; packaged image/version
+defaults are resolved into the manifest. Single-node Kafka-compatible broker with a private retained data volume.
+
+To make it optional use `start: on-demand` (recommended for Cassandra). On the host:
+
+```sh
+fenced create --env E
+fenced start --env E
+fenced service start --env E redpanda
+fenced service status --env E redpanda
+fenced shell --env E --require-service redpanda
+fenced service stop --env E redpanda
+```
+
+Service stop leaves sessions running. Optional service failures do not block unrelated
+sessions. Environment stop stops all services; the next environment start leaves
+on-demand services stopped. Internal endpoint: `redpanda:9092`. No host ports are
+published; no upstream network, added capabilities or writable root filesystem.
+Delete retains private data; `delete --purge` removes it. Recreate reuses retained
+data. Version changes of persistent services require explicit migration. Existing
+Make targets above remain the legacy workflow; do not mix them with these resources.

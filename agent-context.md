@@ -123,3 +123,10 @@ not imply availability. Gateway DNS and `/readyz` must succeed directly (the hos
 supplies `NO_PROXY`/`no_proxy` for `agent-gateway`). Report unavailable services or
 missing client configuration to the developer; do not repair networking or obtain
 provider credentials.
+
+Manifest environments provide per-environment OpenBao (`openbao:8200`), Redpanda
+(`redpanda:9092`), Cassandra (`cassandra:9042`) and XKS (`xks-proxy.test:19443`).
+These services may be optional and stopped. Report unavailable dependencies to the
+developer; sandbox agents cannot start them. Connection variables are supplied to
+sessions. XKS uses `$XKS_CA_FILE` for its public test CA and has no SSH endpoint in
+manifest environments. Legacy profiles retain their existing connections.

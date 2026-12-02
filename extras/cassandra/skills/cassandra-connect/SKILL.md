@@ -22,3 +22,10 @@ An empty result means the keyspace has no tables; it does not authorize creating
 them. No client credentials or seed data are included with this guide.
 
 Use the native Cassandra protocol, not the HTTP egress proxy. Cassandra does not connect to KMS; applications configure their Cassandra and KMS clients separately.
+
+## Manifest environment connection
+
+In manifest environments the endpoint is `cassandra:9042`. The service may be
+on demand and stopped: report unavailable services to the developer, rather than
+retrying indefinitely. Agents cannot provision or start it. Use session-provided
+connection variables when present.

@@ -14,3 +14,10 @@ available, inspect the broker with:
 ```sh
 rpk cluster info -X brokers=go-agent-redpanda:9092
 ```
+
+## Manifest environment connection
+
+In manifest environments the endpoint is `redpanda:9092`. The service may be
+on demand and stopped: report unavailable services to the developer, rather than
+retrying indefinitely. Agents cannot provision or start it. Use session-provided
+connection variables when present.

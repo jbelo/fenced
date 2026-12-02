@@ -179,3 +179,27 @@ key rotation target. Never remove the token volume while relying on its keys.
 
 Only the agent-facing connection guide is installed by the harness. This host
 README, settings, private material and runtime state stay out of that bundle.
+
+## Manifest environments
+
+Enable `xks-test-proxy: {mode: managed}` under `capabilities`; packaged image/version
+defaults are resolved into the manifest. TLS/SigV4 test fixture. The hook generates per-environment test TLS, passes only the public CA into sessions as `$XKS_CA_FILE`, and preserves SoftHSM fixture tokens. SSH is excluded. No registry login; the configured image must already exist locally.
+
+To make it optional use `start: on-demand` (recommended for Cassandra). On the host:
+
+```sh
+fenced create --env E
+fenced start --env E
+fenced service start --env E xks-test-proxy
+fenced service status --env E xks-test-proxy
+fenced shell --env E --require-service xks-test-proxy
+fenced service stop --env E xks-test-proxy
+```
+
+Service stop leaves sessions running. Optional service failures do not block unrelated
+sessions. Environment stop stops all services; the next environment start leaves
+on-demand services stopped. Internal endpoint: `xks-proxy.test:19443`. No host ports are
+published; no upstream network, added capabilities or writable root filesystem.
+Delete retains private data; `delete --purge` removes it. Recreate reuses retained
+data. Version changes of persistent services require explicit migration. Existing
+Make targets above remain the legacy workflow; do not mix them with these resources.

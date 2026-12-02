@@ -46,3 +46,10 @@ home volume. Follow each extra's lifecycle instructions to manage them.
 
 The [gateway host-profile lifecycle](agent-gateway/README.md#host-profile-lifecycle)
 supports explicit enrollment, readiness and receipt-owned start/stop.
+
+Manifest environments provide per-environment OpenBao (`openbao:8200`), Redpanda
+(`redpanda:9092`), Cassandra (`cassandra:9042`) and XKS (`xks-proxy.test:19443`).
+These services may be optional and stopped. Report unavailable dependencies to the
+developer; sandbox agents cannot start them. Connection variables are supplied to
+sessions. XKS uses `$XKS_CA_FILE` for its public test CA and has no SSH endpoint in
+manifest environments. Legacy profiles retain their existing connections.

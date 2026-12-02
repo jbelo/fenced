@@ -139,4 +139,3 @@ class PluginDescriptorTests(__import__('unittest').TestCase):
     def test_all_shipped_descriptors_validate(self):
         for item in m.catalog().values():
             if 'service' in item:services.validate_descriptor(item)
-
