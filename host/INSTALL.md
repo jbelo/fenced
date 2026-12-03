@@ -164,7 +164,8 @@ unchanged until their separate retirement; do not mix their resources with manif
 ## Service, storage and inspection commands
 
 ```sh
-fenced plan --env project
+fenced plan --env project             # short human summary
+fenced plan --env project --json      # full envelope for scripts
 fenced model plan --live --env project
 fenced service status --env project
 fenced service start --env project cassandra

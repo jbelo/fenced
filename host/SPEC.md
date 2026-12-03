@@ -1707,3 +1707,13 @@ inventory confirms their session names are absent; unavailable Docker preserves 
 An explicit context `skills:` declaration may select the skill leaf at or below
 `~/.agents/skills`, `~/.codex/skills`, or `~/.claude/skills`; their parent agent config
 directories remain forbidden context sources. All skill validation still applies.
+
+## Plan presentation
+
+`fenced plan` defaults to three human-readable bullets: observed state and changes
+with their model classes; conflicts/warnings and required operator actions; resulting
+managed skill names. Resource reconciliation reminds the operator to stop the
+environment and exit sessions first. This does not assess readiness or authorize
+mutation. `fenced plan --json` returns the full existing live envelope with unchanged
+exit codes. Machine readers must use `--json`; `fenced model plan [--live]` and
+`validate` retain their existing JSON output.

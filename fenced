@@ -25,7 +25,7 @@ Usage: fenced COMMAND [ARGS...]
   service start|stop|status --env NAME [SERVICE]  Host-only service control
   pool create|list|remove  Explicit shared cache pools
   model plan|validate    Inspect YAML (plan --live observes Docker)
-  plan|validate --env NAME  Plan or validate a manifest environment
+  plan|validate --env NAME  Plan summary (--json for full plan) or validate
   host-shell            Enter the pinned host tool shell
   exec COMMAND [ARGS...]  Run a host command with pinned tools
   doctor [ARGS...]       Check host readiness

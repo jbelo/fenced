@@ -23,6 +23,7 @@ def main(argv=None):
     choice = p.add_mutually_exclusive_group(); choice.add_argument('--env'); choice.add_argument('--manifest')
     p.add_argument('--gateway-credentials', choices=['shared', 'dedicated'])
     p.add_argument('--source-volume')
+    p.add_argument('--json', action='store_true', help='full machine-readable plan (plan only)')
     p.add_argument('--purge', action='store_true')
     p.add_argument('--sessions', action='store_true')
     p.add_argument('--require-service', action='append', default=[])
@@ -38,6 +39,7 @@ def main(argv=None):
         i = argv.index('--'); command = argv[i+1:]; argv = argv[:i]
     args = p.parse_args(argv)
     try:
+        model.require(not args.json or args.action == 'plan', '--json belongs to plan')
         model.require((args.action == 'import-home') == bool(args.source_volume), 'import-home requires --source-volume; that option belongs only to import-home')
         model.require(not args.gateway_credentials or args.action == 'create', '--gateway-credentials belongs to create')
         model.require(not args.purge or args.action == 'delete', '--purge belongs to delete')
@@ -56,7 +58,8 @@ def main(argv=None):
                 if args.action == 'plan': result, code = fenced_live.plan(filename)
                 else:
                     result = model.plan(filename.stem, model.load_manifest(filename)); code = 0
-                print(json.dumps(result, indent=2)); return code
+                print(fenced_live.summary(result) if args.action == 'plan' and not args.json else json.dumps(result, indent=2))
+                return code
             instance = env.Environment(filename)
             with instance.locked(creating=args.action == 'create', teardown=args.action in ('stop', 'delete')):
                 if args.action == 'create':

@@ -42,7 +42,8 @@ context file is visible at `/context/notes`; agents cannot write that mount.
   operator explicitly adds `--sessions`.
 - `fenced delete --env project`: retain private volumes and identity. `--purge` removes
   private data. Shared cache pools and gateway providers are separate resources.
-- `fenced plan --env project`: inspect without mutation. `model plan --live` exposes
+- `fenced plan --env project`: short change/action/skill summary without mutation.
+  Use `fenced plan --env project --json` for machine-readable output. `model plan --live` exposes
   the complete observation envelope.
 - `fenced host-shell`, `exec`, `doctor`, `install`: host tools and protected installation.
 

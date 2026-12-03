@@ -69,3 +69,30 @@ def plan(filename, writable=(), pool_directory=None, session=None, docker=None):
                   'warnings': warnings, 'conflicts': sorted(set(conflicts)), 'executable': False}
         code = 3 if result['conflicts'] or (inner and inner['requires_new_environment']) else 0
     return result, code
+
+
+def summary(result):
+    """Three human-facing bullets; never a second planner or authorization."""
+    plan = result.get('plan')
+    changes = plan['changes'] if plan else []
+    state_name = plan['state'] if plan else 'unavailable'
+    change_text = '; '.join(c['field'] + ' (' + c['class'] + ')' for c in changes)
+    actions = list(result.get('conflicts', []))
+    if plan and plan['requires_new_environment']:
+        actions.append('create a new environment; identity-breaking edits cannot be reconciled')
+    elif plan and any(c['class'] not in ('new-sessions-only',) for c in changes):
+        if plan['environment_id']:
+            actions.append('stop the environment and exit active sessions before create reconciles resource edits')
+        else:
+            actions.append('run create, then start (or shell)')
+    elif plan and state_name == 'retained':
+        actions.append('run create to reuse retained resources before start or shell')
+    elif changes:
+        actions.append('changes apply to new sessions only')
+    actions.extend('warning: ' + w for w in result.get('warnings', []))
+    skills = result.get('guidance', {}).get('skills', [])
+    return '\n'.join([
+        '- ' + result['name'] + ' [' + state_name + ']: ' + (change_text or ('no manifest changes' if plan else 'plan unavailable')),
+        '- Actions/blockers: ' + ('; '.join(dict.fromkeys(actions)) or 'none reported; readiness is not assessed'),
+        '- Skills: ' + (', '.join(s['name'] for s in skills) or 'none'),
+    ])
