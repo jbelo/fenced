@@ -34,22 +34,10 @@ p.write_text('#!/bin/sh\\nprintf "%s\\\\n" '+v+'\\n');p.chmod(0o755)
     def install(self,v='1.8.0',action='install',**env):
         return subprocess.run(['sh',str(ROOT/'scripts/install-agent-pi.sh'),v,action],env={**self.env,**env},capture_output=True,text=True)
     def current(self):return subprocess.check_output([str(self.home/'.local/bin/pi'),'--version'],env=self.env,text=True).strip()
-    def test_explicit_upgrade_reuse_and_failed_download_preserve_versions(self):
+    def test_fresh_install_and_existing_entrypoint_preserved(self):
         result=self.install();self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(self.current(),'1.8.0')
-        self.assertEqual(self.install('1.9.0','upgrade',FAIL_FETCH='1').returncode,22)
-        self.assertEqual(self.current(),'1.8.0')
-        result=self.install('1.9.0','upgrade');self.assertEqual(result.returncode,0,result.stderr)
-        self.assertEqual(self.current(),'1.9.0')
-        result=self.install('1.8.0','upgrade',FAIL_FETCH='1');self.assertEqual(result.returncode,0,result.stderr)
-        self.assertEqual(self.current(),'1.8.0')
-        self.assertTrue((self.home/'.pi/agent/install/releases/1.9.0/node_modules/.bin/pi').exists())
         self.install('1.9.0');self.assertEqual(self.current(),'1.8.0')
-    def test_unknown_existing_entrypoint_is_preserved_and_refused(self):
-        p=self.home/'.local/bin/pi';p.parent.mkdir(parents=True);p.write_text('#!/bin/sh\necho owner-version\n');p.chmod(0o755)
-        original=p.read_bytes();self.assertEqual(self.install().returncode,0)
-        result=self.install(action='upgrade');self.assertNotEqual(result.returncode,0);self.assertIn('Unrecognized Pi entry point',result.stderr)
-        self.assertEqual(p.read_bytes(),original)
     def test_make_and_host_share_default_pin(self):
         makefile=self.root/'Makefile'
         makefile.write_text('include '+str(ROOT/'Makefile')+'\nfenced-test-pin:\n\t@echo $(PI_VERSION)\n')

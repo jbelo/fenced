@@ -19,12 +19,11 @@ import fenced_state
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('action', choices=['init', 'create', 'start', 'stop', 'shell', 'plan', 'validate',
-                                     'delete', 'import-home', 'upgrade-pi', 'meta', 'story', 'launch', 'configure', 'refresh-service', 'upgrade-agent', 'template'])
+                                     'delete', 'import-home', 'meta', 'story', 'launch', 'configure', 'refresh-service', 'upgrade-agent', 'template'])
     choice = p.add_mutually_exclusive_group(); choice.add_argument('--env'); choice.add_argument('--manifest')
     p.add_argument('--gateway-credentials', choices=['shared', 'dedicated'])
     p.add_argument('--source-volume')
     p.add_argument('--for-import', action='store_true', help='create an empty home reserved for import-home')
-    p.add_argument('--version', help='explicit Pi version (upgrade-pi only)')
     p.add_argument('--json', action='store_true', help='full machine-readable plan (plan only)')
     p.add_argument('--purge', action='store_true')
     p.add_argument('--sessions', action='store_true')
@@ -42,7 +41,6 @@ def main(argv=None):
     args = p.parse_args(argv)
     try:
         model.require(not args.for_import or args.action=='create', '--for-import belongs to create')
-        model.require(not args.version or args.action=='upgrade-pi', '--version belongs to upgrade-pi')
         model.require(not args.json or args.action == 'plan', '--json belongs to plan')
         model.require((args.action == 'import-home') == bool(args.source_volume), 'import-home requires --source-volume; that option belongs only to import-home')
         model.require(not args.gateway_credentials or args.action == 'create', '--gateway-credentials belongs to create')
@@ -65,13 +63,10 @@ def main(argv=None):
                 print(fenced_live.summary(result) if args.action == 'plan' and not args.json else json.dumps(result, indent=2))
                 return code
             instance = env.Environment(filename)
-            with instance.locked(creating=args.action == 'create', teardown=args.action in ('stop', 'delete', 'upgrade-pi')):
+            with instance.locked(creating=args.action == 'create', teardown=args.action in ('stop', 'delete')):
                 if args.action == 'create':
                     model.require(not args.gateway_credentials or 'gateway' in instance.manifest['capabilities'], '--gateway-credentials requires gateway capability')
                     result = instance.create(args.gateway_credentials, for_import=args.for_import)
-                elif args.action == 'upgrade-pi':
-                    import fenced_home_setup
-                    with instance.applied(): result = fenced_home_setup.upgrade(instance,args.version)
                 elif args.action == 'import-home': result = instance.import_home(args.source_volume)
                 elif args.action == 'start': result = instance.start()
                 elif args.action == 'stop': result = instance.stop(args.sessions)

@@ -284,7 +284,7 @@ Removal unloads this exact managed label and removes its plist/receipt; it prese
 logs, drafts and tickets. Status reports recorded timer state without invoking
 launchctl, so external manual launchctl changes may make that cached state stale.
 
-## Fresh homes and explicit Pi upgrades
+## Fresh homes and Pi updates
 
 Ordinary `create` prepares a newly allocated private home using the pinned default in
 `scripts/pi-version` and the existing tmux-config installer. Host-owned preparation
@@ -292,17 +292,5 @@ containers download Pi; agent-session egress is unchanged. Existing, retained an
 imported homes are never refreshed automatically, even after a pin bump. The pin is
 only a fresh-home starting point; Pi may subsequently update itself in its writable home.
 
-For an explicit upgrade, save work and stop all consumers of the private home:
-
-```sh
-fenced stop --env project
-fenced upgrade-pi --env project                  # shared default pin
-fenced upgrade-pi --env project --version 1.8.0 # explicit numeric release
-```
-
-Active sessions/foreign home consumers are refused, never stopped implicitly. The
-command changes Pi only; tmux and other imported data stay unchanged. Recognized legacy
-npm installations can migrate; unknown wrappers are refused. Old managed releases and
-legacy npm files are kept; selecting an already installed release is retry-safe. An
-interrupted helper or stale installer lock requires operator inspection before retry.
-Pin updates must rerun the guidance story's native Pi instruction/skill discovery check.
+All sessions of an environment share the home. Update Pi inside a session when desired;
+there is no host upgrade command and no need to stop other sessions for that workflow.

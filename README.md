@@ -33,7 +33,6 @@ context file is visible at `/context/notes`; agents cannot write that mount.
 
 ## Host operations
 
-- `fenced upgrade-pi --env project [--version VERSION]`: explicit Pi upgrade with stopped home consumers.
 - `fenced import-home --env project --source-volume SOURCE`: one-time copy from a
   quiesced existing volume into a new, empty private home, before first start. Source
   stays read-only and unchanged; retries use a protected journal. No incremental merge.

@@ -48,7 +48,7 @@ def consumers_stopped(env):
     ids=[r['docker_id'] for r in env.docker.scan() if r['kind']=='container']
     raw=env.docker.inspect('container',ids) if ids else []
     require(not any(c['State']['Running'] and any(x.get('Name')==home for x in c['Mounts']) for c in raw),
-            'home has active consumers; stop all containers using it before preparation/upgrade-pi')
+            'home has active consumers; stop all containers using it before preparation')
 
 
 def helper(env, script, *, root=False, network=False):
@@ -113,26 +113,6 @@ def admit(env):
         imported=fenced_home_import.journal(env.directory,env.roots,env.record)
         require(imported and imported['phase']=='complete','home reserved for import; run import-home before start/shell')
     else:require(value['phase']=='complete','home preparation incomplete; retry create before start/shell')
-
-
-def upgrade(env, requested=None):
-    from fenced_environment import require
-    selected=version(requested)
-    require(env.record is not None,'environment absent; run create first')
-    require(not env.snapshot['operation'],'pending lifecycle operation; resume it before upgrade-pi')
-    import fenced_home_import
-    imported=fenced_home_import.journal(env.directory,env.roots,env.record)
-    require(not imported or imported['phase']=='complete','home import pending; resume import-home first')
-    admit(env)
-    env.preflight();observed,sessions,plan=env.observation()
-    require(any(r['kind']=='volume' and r['role']=='agenthome' and r['id']==env.resource('agenthome')['id'] for r in observed['resources']),
-            'private home missing; explicit recovery required')
-    require(not (env.snapshot['runtime'] or {}).get('started') and not any(r['kind']=='container' and r['status']=='running' for r in observed['resources']),
-            'upgrade-pi requires a stopped environment; run stop first')
-    require(not any(r['active'] for r in sessions),'exit active sessions before upgrade-pi')
-    consumers_stopped(env)
-    helper(env,'sh /opt/fenced-setup/install-agent-pi.sh '+shlex.quote(selected)+' upgrade',network=True)
-    return {'name':env.name,'pi_version':selected,'upgraded':True}
 
 
 def purge(env):

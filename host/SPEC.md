@@ -1751,10 +1751,6 @@ then `import-home --source-volume NAME` must complete before start/shell. A prep
 home cannot be imported into. The existing empty-target rule remains strict. Old homes
 without setup metadata gain no automatic setup authority. Purge removes setup metadata.
 
-`upgrade-pi --env NAME [--version MAJOR.MINOR.PATCH]` is an explicit host operation under
-the environment lock. It requires a stopped environment, completed import/setup, and
-no running container using that home (including foreign consumers). It never stops
-consumers itself or updates tmux. The same Pi installer accepts an explicit upgrade
-action, retains old release/npm files, validates the requested release and atomically
-switches the managed current-version/entrypoint. Unknown entrypoints are refused.
-No automatic upgrade occurs on start, shell, repeated create or pin changes.
+All sessions share the private home. The owner updates Pi inside a session when desired;
+no host upgrade command is provided. No automatic upgrade occurs on start, shell,
+repeated create or pin changes.

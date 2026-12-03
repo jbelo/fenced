@@ -10,9 +10,6 @@ import fenced_model as m
 import fenced_observe as o
 
 class HomeSetupTests(fixtures.EnvironmentTests):
-    def upgrade(self,version=None):
-        env=self.instance()
-        with env.locked():return h.upgrade(env,version)
     def test_fresh_setup_once_and_retained_home_not_reinstalled(self):
         with patch.object(h,'helper') as helper:
             self.execute('create');self.assertEqual(helper.call_count,2)
@@ -37,34 +34,11 @@ class HomeSetupTests(fixtures.EnvironmentTests):
         with patch.object(h,'helper') as helper:
             self.execute('create',for_import=True);self.execute('create',for_import=True);helper.assert_not_called()
         with self.assertRaisesRegex(e.Conflict,'reserved for import'):self.execute('start')
-        with self.assertRaisesRegex(e.Conflict,'reserved for import'):self.upgrade()
         self.assertEqual(json.loads((self.instance().directory/h.FILE).read_text())['phase'],'awaiting-import')
     def test_prepared_target_refuses_import_and_mode_change(self):
         self.execute('create')
         with self.assertRaisesRegex(e.Conflict,'existing homes'):self.execute('create',for_import=True)
         with self.assertRaisesRegex(e.Conflict,'prepared'):self.execute('import_home',source='smoketest-source')
-    def test_upgrade_explicit_version_and_running_refusal(self):
-        self.execute('create');self.execute('start')
-        with self.assertRaisesRegex(e.Conflict,'stop first'):self.upgrade()
-        self.execute('stop')
-        with patch.object(h,'helper') as helper:
-            result=self.upgrade('1.7.0');self.assertEqual(result['pi_version'],'1.7.0')
-            self.assertIn('1.7.0 upgrade',helper.call_args.args[1]);self.assertTrue(helper.call_args.kwargs['network'])
-        with self.assertRaises(m.Error):self.upgrade('1.8.0; echo unsafe')
-    def test_foreign_active_home_consumer_blocks_upgrade(self):
-        self.execute('create');env=self.instance()
-        with env.locked():home=env.resource('agenthome')['name']
-        self.docker.call('container','create','--name','smoketest-foreign','--label','io.fenced.role=foreign','--network','none','--mount',f'type=volume,src={home},dst=/home/agent','sha256:'+'a'*64)
-        self.docker.call('container','start','smoketest-foreign')
-        with patch.object(h,'helper') as helper:
-            with self.assertRaisesRegex(e.Conflict,'active consumers'):self.upgrade()
-            helper.assert_not_called()
-    def test_missing_home_never_creates_replacement_during_upgrade(self):
-        self.execute('create')
-        self.docker.objects.pop(next(k for k,v in self.docker.objects.items() if k[0]=='volume' and v['Labels'].get(o.PREFIX+'role')=='agenthome'))
-        with patch.object(h,'helper') as helper:
-            with self.assertRaisesRegex(e.Conflict,'home missing'):self.upgrade()
-            helper.assert_not_called()
     def test_setup_receipt_bound_to_physical_identity(self):
         self.execute('create');path=self.instance().directory/h.FILE
         value=json.loads(path.read_text());value['target_id']='wrong';path.write_text(json.dumps(value))
