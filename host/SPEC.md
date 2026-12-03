@@ -1593,3 +1593,87 @@ separately authorized remote live check.
 Agent context documents optional `/outbox`, the minimal draft format, recommended
 headings and `.tmp`-then-rename submission. Absence of `/outbox` means feedback is off;
 agents must not create alternative host paths or request egress to submit feedback.
+
+## Generated session guidance v1 — proposal for owner review (2026-12-03)
+
+Generate an immutable bundle for every new manifest session from trusted installed
+Fenced sources and the selected manifest/session scope. Mount it read-only at
+`/context/fenced`: `AGENTS.md` (brief core + capability index), `skills/<name>/SKILL.md`
+and explicitly listed supporting files. Reserve context name `fenced`; reject a
+collision. Store the bundle in protected per-session state, record source/content
+hashes, and remove it only after confirmed session-container absence. Never mutate
+an existing session's bundle; no Docker health observations or secrets enter the text.
+
+Core describes `/workspace`, the session's actual writable subtrees, `/context/<name>`
+mounts, egress mode/allow-list and internal bypass, and outbox submission only when
+`feedback: outbox`. Context folder names are not extra capabilities. Each enabled
+capability adds a few lines: declared mode/version, endpoint or session variable,
+start policy, read-only health-check guidance and skill link. On-demand means “ask
+the host operator to start it”; do not assert running/ready or supply provisioning
+instructions. Workspace AGENTS.md keeps workflow conventions and should point to
+`/context/fenced/AGENTS.md`; do not rewrite workspace files automatically.
+
+### Fragment and selection contract
+
+An optional `guidance` entry in a capability descriptor declares
+`{"fragment":"agent-context.md","skills":["skills/openbao-connect"]}`. Paths resolve
+beneath that installed extra only. Require regular files, safe ancestry, no symlinks,
+unique skill names, and explicit `resources.list` entries; reject unknown paths,
+missing required fragments and malformed SKILL.md name/description. Every shipped
+capability must declare guidance. Skills are instruction/reference content, not host
+setup scripts. Bound fragments to 4 KiB, generated index to 16 KiB and bundle to 2 MiB.
+
+Render only allowlisted tokens `{alias}`, `{port.<name>}`, `{version}`, `{mode}`,
+`{start}`, `{session_variables}` from descriptor/normalized manifest or a trusted
+specialized adapter's public facts (gateway/FoundationDB). `session_variables` lists
+names, never their values. Tokens unavailable for that extra are errors. No arbitrary
+environment lookup, file inclusion, expressions, command execution or secret-bearing
+settings. Literal braces use `{{` and `}}`; apply rendering only to declared fragment
+and skill Markdown templates, never executable resources. Validate/escape inserted
+text as Markdown data, not a second template pass.
+
+Capability selection is exactly the manifest's capabilities, including on-demand
+ones. For non-service tooling, propose optional manifest
+`guidance: {extras: [agent-public-api, agent-public-api-runtime]}` (default empty,
+new-sessions-only). These entries select trusted `agent-guidance.json` descriptors
+beside those extras; they never create resources or imply a service is available.
+No inference from image names, installed legacy skills, or another extra's dependencies.
+Core adds `backlog-ticket` only when feedback is enabled; it writes the accepted minimal
+frontmatter/body to `/outbox` using `.tmp` then rename, never workspace inbox/_TODO.
+
+### Discovery and imported-home handling
+
+Use the canonical bundle plus read-only session-only projections at standard agent
+locations; do not depend on a model spontaneously finding `/context/fenced`:
+
+| Agent | Generated instruction projection | Generated skill projection |
+| --- | --- | --- |
+| Codex | `$HOME/.codex/AGENTS.override.md` | `$HOME/.agents/skills` |
+| Pi | `$HOME/.pi/agent/AGENTS.md` and `AGENTS.override.md` | `$HOME/.agents/skills` and `$HOME/.pi/agent/skills` |
+| Claude Code | `$HOME/.claude/CLAUDE.md` | `$HOME/.claude/skills` |
+
+Project instruction/skill discovery remains agent-controlled; the generated guide is
+not a security boundary or a promise to override user/project instructions. Validate
+supported image CLI versions/discovery before implementation rollout. Custom agent
+home/discovery configuration requires explicit supported mapping, not changing auth
+or session-storage directories to force discovery. Do not mount entire `.codex`,
+`.claude` or `.pi/agent` directories read-only.
+
+To suppress stale harness copies, overlay `$HOME/.go-agent-harness.md` and
+`$HOME/.go-agent-harness/extras/AGENT.md` with short pointers to the canonical guide;
+overlay the skill discovery directories above (and legacy `$HOME/.codex/skills`)
+with the generated selection, rather than deleting or rewriting their stored contents.
+This deliberately hides **all** imported skills in those directories, including owner
+custom skills, for this session. Owner approval of this tradeoff is required; preserve
+all original bytes for use outside these mounts and an explicit later migration.
+Do not silently copy home content into the trusted bundle. Unexpected file types or
+symlinked mount targets require an actionable refusal, never replacement/deletion.
+Overrides also shadow personal global instruction files at the listed paths; their
+stored contents remain unchanged. Preserve unrelated config, credentials and history.
+Project/package-configured extra search paths may still expose stale skills: report
+these as unsupported/conflicting discovery rather than claiming universal suppression.
+
+Implementation evidence must cover enabled/disabled extras, feedback and context
+variants, restricted tokens, read-only mount targets, preservation of imported data,
+and discovery in Pi/Claude/Codex using a synthetic home. Live acceptance uses only a
+scratch environment, a service check via its generated skill, and verified cleanup.
