@@ -117,6 +117,24 @@ class FeedbackTests(unittest.TestCase):
         self.assertFalse((self.directory/'feedback').exists())
         self.assertEqual(len(list((self.hubspace/'inbox').glob('*.md'))), 18)
 
+    def test_purge_ignores_staging_but_not_collectable_invalid_entries(self):
+        self.setup_outbox()
+        self.write('unfinished.tmp', b'not submitted')
+        (self.outbox/'directory.tmp').mkdir()
+        outside=self.home/'precious'; outside.write_text('keep')
+        (self.outbox/'link.tmp').symlink_to(outside)
+        os.mkfifo(self.outbox/'fifo.tmp')
+        # Invalid non-staging entries are collectable (into rejected), so still block.
+        self.write('invalid-name.txt', b'bad')
+        with self.assertRaises(f.Conflict): self.execute('delete', purge=True, sessions=True)
+        result=f.collect(self.config)
+        self.assertEqual(result['sources'][0]['rejected'],1)
+        self.assertEqual(len(list(self.outbox.iterdir())),4)
+        self.execute('delete', purge=True, sessions=True)
+        self.assertFalse((self.directory/'outbox').exists())
+        self.assertFalse((self.directory/'feedback').exists())
+        self.assertEqual(outside.read_text(),'keep')
+
     def test_readonly_status_and_busy(self):
         self.setup_outbox()
         feedback = f.root()/'feedback'

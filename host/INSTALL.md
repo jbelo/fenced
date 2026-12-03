@@ -221,7 +221,8 @@ while collecting. Interrupted deliveries retry using IDs. If a publication is ma
 ambiguous, preserve the private receipt and inbox file, stop concurrent curation and
 review the recorded destination/content before repair; do not delete the receipt to
 force a new ticket. Normal curation after a completed receipt may move/edit/delete the
-ticket without it being filed again. `delete --purge` refuses outbox/pending drafts;
+ticket without it being filed again. `delete --purge` refuses collectable outbox/pending drafts (ignored `.tmp` staging
+entries do not block purge and are removed);
 collect them first. Purge removes rejected/collected source data, not hub tickets or
 hub dedup receipts. Rejected storage has no automatic expiry.
 

@@ -1344,7 +1344,8 @@ Changing it affects new sessions only and does not recreate environment resource
 collector metadata, pending/rejected directory or hub path is mounted. No capability,
 Docker socket, credential or egress grant is added. Session removal leaves drafts;
 stop/delete retain drafts and collector receipts. Purge refuses while uncollected
-outbox or pending data exists; it removes rejected and already-collected source data.
+collectable outbox or pending data exists; it removes rejected and already-collected
+source data. Ignored `.tmp` staging entries do not block purge and are removed by it.
 Hub deduplication receipts and filed inbox tickets are not environment resources.
 Opting out does not discard or prevent collection of older drafts.
 

@@ -107,6 +107,11 @@ def session_outbox(env, session_id, story):
     return path
 
 
+def collectable(name):
+    """Only staging entries are intentionally ignored; invalid ready entries reject."""
+    return not name.endswith('.tmp')
+
+
 def purge_check(directory):
     """Under environment lock, fail before destroying resources or feedback."""
     for subdir in ('outbox', 'feedback/pending', 'feedback/capture'):
@@ -116,7 +121,7 @@ def purge_check(directory):
         for item in path.iterdir():
             if subdir == 'outbox':
                 state.check_path(item, directory=True)
-                require(not any(item.iterdir()), 'uncollected feedback in outbox; collect before purge')
+                require(not any(collectable(entry.name) for entry in item.iterdir()), 'uncollected feedback in outbox; collect before purge')
             else: raise Conflict('uncollected feedback pending; collect before purge')
 
 
@@ -250,7 +255,7 @@ class Source:
                     if outbox.exists():
                         for entry in outbox.iterdir():
                             if number >= 16 or used >= 4*1024*1024 or count >= MAX_FILES or total >= MAX_BATCH: break
-                            if entry.name.endswith('.tmp'): continue
+                            if not collectable(entry.name): continue
                             job = private(capture / str(uuid.uuid4()))
                             atomic(job / 'intent.json', {'filename': entry.name, 'provenance': p, 'captured_at': now()})
                             os.rename(entry, job / 'input'); sync(outbox); sync(job)
