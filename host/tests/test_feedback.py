@@ -136,6 +136,16 @@ class FeedbackTests(unittest.TestCase):
         self.path.write_text(json.dumps(self.manifest))
         with self.assertRaises(f.Conflict): f.config(self.config_path)
 
+    def test_historical_inbox_mount_and_utf8_frontmatter_limit(self):
+        self.setup_outbox()
+        record_path=self.directory/'record.json'
+        record=f.read(record_path)
+        record['manifest']['workspace']={'root':str(self.hubspace),'writable':['inbox']}
+        f.atomic(record_path,record)
+        with self.assertRaises(f.Conflict): f.config(self.config_path)
+        header='---\nstory: Test\n#'+('界'*6000)+'\n---\nbody'
+        with self.assertRaises(f.Invalid): f.document(header.encode())
+
     def test_publication_crash_recovers_without_second_file(self):
         self.setup_outbox(); self.write()
         with f.lock('source'):

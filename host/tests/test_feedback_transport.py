@@ -104,6 +104,32 @@ class TransportTests(unittest.TestCase):
                 self.assertEqual(len(matches),1)
                 self.assertFalse(list((self.directory/'feedback/capture').iterdir()))
 
+    def test_ack_crash_after_terminal_receipt_replays_safely(self):
+        self.prepare()
+        original=f.atomic
+        def fail(path,value):
+            original(path,value)
+            if path.parent.name=='collected': raise OSError('crash after ack receipt')
+        with f.lock('source'):
+            source=f.Source(); decisions=[{'id':self.item['id'],'outcome':'filed'}]
+            with patch.object(f,'atomic',side_effect=fail):
+                with self.assertRaises(OSError): source.ack(decisions,{self.item['id']})
+            self.assertEqual(len(source.pending()),1)
+            source.ack(decisions,{self.item['id']})
+            self.assertEqual(source.pending(),[])
+
+    def test_capture_rename_crash_recovers(self):
+        self.prepare(); self.write('rename.md')
+        original=f.os.rename; failed=[False]
+        def fail(src,dst):
+            original(src,dst)
+            if Path(dst).name=='input' and not failed[0]: failed[0]=True; raise OSError('crash after move')
+        with f.lock('source'):
+            with patch.object(f.os,'rename',side_effect=fail): f.Source().capture()
+            source=f.Source(); source.capture()
+            self.assertEqual(len(source.pending()),2)
+            self.assertFalse(list((self.directory/'feedback/capture').iterdir()))
+
     def test_malformed_wire_size_and_duplicate_json(self):
         for data in (b'{"type":"hello","type":"bad"}\n', b'x'*(t.MAX_LINE+2)+b'\n'):
             r,w=os.pipe()

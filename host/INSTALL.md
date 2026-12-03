@@ -192,3 +192,85 @@ operator with `make install-agent-context` after selecting the intended home exp
 fenced host-shell
 # Pinned host tools are on PATH; exit returns to the original host shell.
 ```
+
+## Optional feedback collection (host operator)
+
+Enable `feedback: outbox` in each manifest where agents may submit feedback. It is
+`off` by default, changes only new sessions, and does not add egress. `/outbox` is
+per-session; collection has intake limits, **not a hard disk quota**. Agent guidance
+is in `agent-context.md`; refresh only the intended home after reviewing that source.
+
+Create a protected `~/.config/fenced/hub.yaml` (operator-owned, not writable by agents):
+
+```yaml
+version: 1
+workspace: /absolute/path/to/your/hub-workspace
+remotes: []
+```
+
+The workspace must already exist. Collection writes only its `inbox/`; no path is
+inferred from cwd. Use `--hub-config /scratch/config.yaml` for isolated tests.
+Run `fenced collect` on demand, then `fenced collect --status` for read-only cached
+results. Status never contacts Docker/SSH or creates state. Remote inventory carries
+its observation timestamp; it is not live health. Rejected proposals are reported,
+not auto-promoted. Status exit 0 does not mean the last collection succeeded.
+
+Collector state is under `~/.local/state/fenced/feedback/`; per-environment snapshots,
+provenance and rejections are under that environment's `feedback/`. Do not edit these
+while collecting. Interrupted deliveries retry using IDs. If a publication is marked
+ambiguous, preserve the private receipt and inbox file, stop concurrent curation and
+review the recorded destination/content before repair; do not delete the receipt to
+force a new ticket. Normal curation after a completed receipt may move/edit/delete the
+ticket without it being filed again. `delete --purge` refuses outbox/pending drafts;
+collect them first. Purge removes rejected/collected source data, not hub tickets or
+hub dedup receipts. Rejected storage has no automatic expiry.
+
+### Remote pull and forced command
+
+On the hub, add a unique `name` and SSH `target` alias to hub.yaml. Use a dedicated key
+per remote and an operator-managed SSH config alias containing HostName, User,
+IdentityFile and IdentitiesOnly yes. Verify the host key independently and record it
+before collecting: collect uses BatchMode and StrictHostKeyChecking=yes. It never
+creates keys, accepts new host keys or asks agents for credentials.
+
+The remote needs the reviewed, installed Fenced plus manifest environments. The
+operator restricts the dedicated public key in authorized_keys, for example:
+
+```text
+restrict,command="/home/operator/.local/share/fenced/fenced collect --export" ssh-ed25519 <dedicated-public-key>
+```
+
+Use the actual absolute installed launcher path, outside every agent-writable
+workspace. Do not interpolate SSH_ORIGINAL_COMMAND into a shell; the forced command
+is fixed and the exporter ignores that variable. `restrict` disables PTY, forwarding
+and agent forwarding. The hub invokes `ssh <alias> 'fenced collect --export'`; the
+forced command governs execution. Remote export needs no hub.yaml and does not pull
+other remotes. Acknowledgements arrive on stdin of that same process; do not grant
+another unrestricted command or a remote write path. JSONL stdout is protocol only;
+configure the SSH account so login startup scripts do not print banners to stdout.
+
+The first successful exchange pins the source-host UUID and target under protected
+hub state. A changed identity/target requires operator review; never automatically
+reset pins on connection failure. Unreachable remotes are reported and retried; other
+sources still collect. Fake-transport tests are not evidence of remote VM readiness.
+
+### Optional macOS timer
+
+Only after on-demand collection succeeds, explicitly install a timer from a reviewed
+installed launcher (not from a workspace checkout):
+
+```sh
+fenced collect --timer install --launcher "$HOME/.local/share/fenced/fenced" --interval 300
+fenced collect --status
+fenced collect --timer remove
+```
+
+Installation creates `~/Library/LaunchAgents/dev.fenced.feedback.collect.plist`,
+loads it using launchctl, and records its exact content for safe repeat/removal.
+`StartInterval` invokes only on-demand collect; RunAtLoad is false. Logs go to
+`~/Library/Logs/FencedFeedback/`. The same hub lock prevents overlap. No shell is used
+in ProgramArguments. This timer requires macOS and a logged-in GUI domain. Changes to
+the timer config require remove then install; unmanaged/modified files are refused.
+Removal unloads this exact managed label and removes its plist/receipt; it preserves
+logs, drafts and tickets. Status reports recorded timer state without invoking
+launchctl, so external manual launchctl changes may make that cached state stale.

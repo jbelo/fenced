@@ -137,6 +137,7 @@ def document(data):
     end = text.find('\n---\n', 4)
     if end < 0 or end > 16384: raise Invalid('format')
     header, body = text[4:end], text[end+5:]
+    if len(header.encode('utf-8')) > 16384: raise Invalid('format')
     try:
         # Reject aliases and explicit tags before construction (including YAML bombs).
         for token in yaml.scan(header):
@@ -172,7 +173,7 @@ def validate_snapshot(item):
     p = item['provenance']
     required = {'version', 'source_host_id', 'environment_id', 'environment', 'session_id', 'workspace',
                 'story_path', 'session_created_at', 'captured_at', 'source_filename', 'content_sha256'}
-    require(type(p) is dict and set(p) == required and p['version'] == 1, 'invalid provenance fields')
+    require(type(p) is dict and set(p) == required and type(p['version']) is int and p['version'] == 1, 'invalid provenance fields')
     for key in ('source_host_id', 'environment_id', 'session_id'): m.identifier(p[key])
     m.name(p['environment'])
     require(type(p['workspace']) is str and Path(p['workspace']).is_absolute() and len(p['workspace']) <= 4096, 'invalid workspace')
@@ -238,11 +239,13 @@ class Source:
                     capture = private(env / 'feedback/capture')
                     # Resume intents before capturing more entries.
                     jobs = sorted(capture.iterdir())
+                    used = number = 0
                     for job in jobs:
+                        if number >= 16 or used >= 4*1024*1024 or count >= MAX_FILES or total >= MAX_BATCH: break
                         intent = read(job / 'intent.json')
                         if intent and intent['provenance']['session_id'] == path.stem:
-                            self.finish_capture(env, job, outbox)
-                    used = number = 0
+                            size = self.finish_capture(env, job, outbox)
+                            number += 1; count += 1; used += size; total += size
                     # Bounded processing; names sorted only for deterministic tests.
                     if outbox.exists():
                         for entry in outbox.iterdir():
@@ -265,10 +268,14 @@ class Source:
         filename = intent['filename']
         require(type(filename) is str and '/' not in filename and filename not in ('.', '..'), 'invalid capture filename')
         source = job / 'input'
+        pending_id = intent.get('pending_id')
+        if pending_id:
+            require(ID.fullmatch(pending_id), 'invalid captured identity')
+            evidence = [env / 'feedback' / kind / (pending_id + '.json') for kind in ('pending', 'collected', 'rejected')]
+            require(any(read(path) is not None for path in evidence), 'captured snapshot missing; recovery required')
+            # Never re-snapshot an agent inode after an immutable snapshot was committed.
+            shutil.rmtree(job); sync(job.parent); return 0
         if not os.path.lexists(source):
-            pending_id = intent.get('pending_id')
-            if pending_id and read(env / 'feedback/pending' / (pending_id + '.json')):
-                shutil.rmtree(job); sync(job.parent); return 0
             original = outbox / filename
             require(os.path.lexists(original), 'capture interrupted before snapshot; recovery required')
             os.rename(original, source); sync(outbox); sync(job)
@@ -377,24 +384,31 @@ def config(path=None):
     # Strict bounded YAML, same protected scalar reader semantics as model policy.
     value = m.read_data(path)
     m.fields(value, ('version', 'workspace'), ('remotes',))
-    require(value['version'] == 1 and type(value['workspace']) is str, 'invalid hub config')
+    require(type(value['version']) is int and value['version'] == 1 and type(value['workspace']) is str, 'invalid hub config')
     workspace = Path(value['workspace'])
     require(workspace.is_absolute() and workspace == workspace.resolve() and workspace.is_dir(), 'hub workspace must be an existing canonical absolute directory')
     state.check_path(workspace / '.feedback-path-check')
     require(workspace.stat().st_uid == os.getuid(), 'hub workspace must be operator owned')
     inbox = workspace / 'inbox'
     state.check_path(inbox / '.feedback-path-check')
-    for manifest in (Path.home() / '.config/fenced/environments').glob('*.yaml'):
-        policy = m.load_manifest(manifest)
+    policies = [m.load_manifest(manifest) for manifest in (Path.home() / '.config/fenced/environments').glob('*.yaml')]
+    # Applied records may retain mounts of sessions started before a manifest edit.
+    for record_path in (root() / 'environments').glob('*/record.json'):
+        record = read(record_path)
+        require(record and type(record.get('manifest')) is dict, 'invalid registered environment record')
+        policies.append(record['manifest'])
+    for policy in policies:
         for writable in policy['workspace']['writable']:
             target = Path(policy['workspace']['root']) / writable
-            require(not m.within(inbox, target) and not m.within(target, inbox), 'hub inbox overlaps agent writable path')
+            require(not m.within(inbox, target) and not m.within(target, inbox) and
+                    not m.within(inbox, target.resolve()) and not m.within(target.resolve(), inbox),
+                    'hub inbox overlaps agent writable path')
     remotes = value.get('remotes', [])
     require(type(remotes) is list and len(remotes) <= 64, 'invalid remotes')
     names = set()
     for remote in remotes:
         m.fields(remote, ('name', 'target')); m.name(remote['name'])
-        require(remote['name'] not in names and re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.@-]{0,253}', remote['target']), 'invalid SSH target/name')
+        require(remote['name'] not in names and type(remote['target']) is str and re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.@-]{0,253}', remote['target']), 'invalid SSH target/name')
         names.add(remote['name'])
     return {**value, 'remotes': remotes}
 
@@ -475,9 +489,18 @@ def status(value):
     try:
         with state.environment_lock(directory): pass
     except state.Busy: running = True
+    from fenced_feedback_timer import status as timer_status
     return {'version': 1, 'workspace': value['workspace'], 'running': running,
             'state': 'initialized' if cached else 'uninitialized', 'last_run': cached,
-            'timer': 'not-installed'}
+            'timer': timer_status()}
+
+
+def errors_code(errors):
+    return 3 if any(e['code']=='recovery-required' for e in errors) else (4 if errors else 0)
+
+
+def combine_codes(left, right):
+    return max((left, right), key=lambda code: {0:0, 1:1, 4:2, 3:3}[code])
 
 
 def collect(value):
@@ -496,7 +519,7 @@ def collect(value):
                 result['sources'].append({'name': 'local', 'filed': sum(d['outcome'] == 'filed' for d in decisions),
                                           'duplicate': duplicates, 'rejected': source.rejected + sum(d['outcome'] == 'rejected' for d in decisions),
                                           'errors': source.errors, 'observed_at': now(), 'inventory': source.counts()})
-                if source.errors: result['code'] = 3
+                result['code'] = errors_code(source.errors)
         except state.Busy:
             result['sources'].append({'name': 'local', 'error': 'busy'}); result['code'] = 4
         except (OSError, Conflict, m.Error, state.Changed):
@@ -506,7 +529,7 @@ def collect(value):
             try:
                 outcome = pull(hub, remote)
                 result['sources'].append(outcome)
-                if outcome['errors']: result['code'] = 3
+                result['code'] = combine_codes(result['code'], errors_code(outcome['errors']))
             except (Conflict, m.Error, state.Changed):
                 result['sources'].append({'name':remote['name'], 'error':'protocol-conflict'})
                 result['code'] = 3

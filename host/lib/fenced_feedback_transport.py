@@ -73,7 +73,7 @@ def export(stdin, stdout):
                      'filed':sum(d['outcome']=='filed' for d in ack['decisions']),
                      'rejected':sum(d['outcome']=='rejected' for d in ack['decisions']),
                      'inventory':source.counts()})
-        return 3 if source.errors else 0
+        return f.errors_code(source.errors)
 
 
 def receive(reader, writer, hub, remote, close_input):
@@ -145,7 +145,7 @@ def pull(hub, remote, command=None):
     try:
         result = receive(Wire(process.stdout), Wire(process.stdin), hub, remote, process.stdin.close)
         code = process.wait(timeout=10)
-        f.require(code in (0,3) and (code==0 or result['errors']), 'remote export failed')
+        f.require(code in (0,3,4) and code==f.errors_code(result['errors']), 'remote export failed')
         return result
     finally:
         if process.poll() is None:

@@ -53,6 +53,7 @@
                 mkdir -p "$out/bin/run-shell.d" "$out/lib/host-extras" "$out/lib/model-capabilities"
                 ${lib.concatMapStrings (dir: if builtins.pathExists (dir + "/model-capability.json") then "install -m 0644 ${dir}/model-capability.json $out/lib/model-capabilities/${builtins.baseNameOf dir}.json\n" else "") extraDirs}
                 ${lib.concatMapStrings (dir: if builtins.pathExists (dir + "/lifecycle.py") then "install -m 0644 ${dir}/lifecycle.py $out/lib/model-capabilities/${builtins.baseNameOf dir}.py\n" else "") extraDirs}
+                install -m 0644 ${./host/lib/fenced_feedback_timer.py} "$out/lib/fenced_feedback_timer.py"
                 install -m 0644 ${./host/lib/fenced_feedback_transport.py} "$out/lib/fenced_feedback_transport.py"
                 install -m 0644 ${./host/lib/fenced_feedback.py} "$out/lib/fenced_feedback.py"
                 install -m 0644 ${./host/lib/fenced_home_import.py} "$out/lib/fenced_home_import.py"
