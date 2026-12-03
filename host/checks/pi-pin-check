@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
+checkout=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+exec "$checkout/fenced" exec python3 "$checkout/host/checks/pi-pin-check.py" "$@"

@@ -294,3 +294,22 @@ only a fresh-home starting point; Pi may subsequently update itself in its writa
 
 All sessions of an environment share the home. Update Pi inside a session when desired;
 there is no host upgrade command and no need to stop other sessions for that workflow.
+
+### Bumping the Pi pin
+
+From the checkout, edit `scripts/pi-version`, run the check, then commit:
+
+```sh
+host/checks/pi-pin-check
+```
+
+Uses the checkout’s pinned Nix host tools (including Python/PyYAML). Requires
+Docker/Colima and an existing `go-agent-all:latest` image; Pi preparation needs registry network access. The script creates a unique
+`smoketest-pi-pin-*` environment and synthetic HOME/workspace, installs the pin plus
+tmux config, and verifies native Pi instruction loading and CLI RPC discovery of
+`kms-connect` and `kms-run`. It purges its resources and removes its fixture even
+on a failed check; cleanup failure preserves the scratch state and prints its path.
+It never reads an agent home or modifies another environment. `--context` and
+`--image` select another explicitly chosen scratch runtime/image. This is a checkout
+check, not an installed lifecycle command. A changed Pi discovery API fails the check
+and must be reviewed before accepting a new pin.

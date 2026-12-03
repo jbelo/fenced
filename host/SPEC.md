@@ -1734,7 +1734,7 @@ crash recovery rather than being reformatted on retry.
 
 Only a newly created agenthome resource with journaled `home_setup: fresh` intent
 receives automatic Pi/tmux setup. `scripts/pi-version` is the single default (also
-read by legacy Make); bumping it requires native Pi discovery verification. Existing,
+read by legacy Make); bumping it requires `host/checks/pi-pin-check` native Pi discovery verification. Existing,
 retained and imported homes are unchanged. The pin initializes a home; it does not
 lock Pi against later in-home updates.
 
