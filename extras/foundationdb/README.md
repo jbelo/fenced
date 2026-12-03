@@ -275,3 +275,12 @@ explicit environment purge. `delete --purge` removes the verified data volume be
 retiring cluster metadata. External FoundationDB remains deferred and refused.
 
 The legacy Make targets above remain unchanged and do not manage manifest records.
+
+## Generated manifest guidance
+
+The adjacent guidance descriptor selects `agent-context.md` and the declared
+`skills/` directories for new manifest sessions. Service capabilities select these
+automatically; tooling-only extras require `guidance.extras`. The session's
+`/context/fenced/AGENTS.md` lists exactly what was selected. Legacy home copies are
+shadowed read-only, not rewritten. Session variables take precedence over legacy
+endpoint examples. These documents do not prove a service is currently available.

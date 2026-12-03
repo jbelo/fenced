@@ -105,3 +105,12 @@ The setup script also configures tracing, recovery, XKS, and root key rewrap.
 Those are optional additions to the zone configs here; provide their runtime
 services, certificates, and mounted files before enabling them. Avoid putting
 private keys or root key material into the tracked `config/` directory.
+
+## Generated manifest guidance
+
+The adjacent guidance descriptor selects `agent-context.md` and the declared
+`skills/` directories for new manifest sessions. Service capabilities select these
+automatically; tooling-only extras require `guidance.extras`. The session's
+`/context/fenced/AGENTS.md` lists exactly what was selected. Legacy home copies are
+shadowed read-only, not rewritten. Session variables take precedence over legacy
+endpoint examples. These documents do not prove a service is currently available.

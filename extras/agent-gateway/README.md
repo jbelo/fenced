@@ -418,3 +418,12 @@ require separate explicit retirement.
 Manifest sessions receive proxy variables from Fenced core. The bypass list includes
 all enabled internal service aliases, including gateway and on-demand services; the
 gateway adapter does not replace it.
+
+## Generated manifest guidance
+
+The adjacent guidance descriptor selects `agent-context.md` and the declared
+`skills/` directories for new manifest sessions. Service capabilities select these
+automatically; tooling-only extras require `guidance.extras`. The session's
+`/context/fenced/AGENTS.md` lists exactly what was selected. Legacy home copies are
+shadowed read-only, not rewritten. Session variables take precedence over legacy
+endpoint examples. These documents do not prove a service is currently available.

@@ -58,3 +58,32 @@ Manifest sessions may expose operator-selected reference folders at `/context/<n
 These are live read-only mounts, separate from `$HOME`; report missing context to the
 operator. Host edits appear immediately, while adding/removing a mount requires a new
 session. Manifest context does not use the legacy `/home/agent/memty` mount.
+
+## Manifest session guidance
+
+Manifest sessions receive `/context/fenced/AGENTS.md` and a read-only selected skill
+set at native agent discovery paths. That guide is the authority for enabled
+capabilities, paths and session variables; legacy endpoints elsewhere in this file describe only
+legacy installations. Imported home copies are shadowed without changing their bytes.
+Capabilities select their own guidance. `guidance.extras` selects tooling-only extras;
+context `skills: <relative subpath>` adds validated owner skills. `feedback: outbox`
+adds `fenced-outbox`, superseding legacy inbox/_TODO advice. No refresh of an owner
+home is needed for manifest sessions; each new session snapshots the selected set.
+
+For example, add these fields to a manifest (the skill folder must be outside all
+agent-writable paths):
+
+```yaml
+guidance:
+  extras: [kms]
+context:
+  - name: personal-skills
+    source: ~/.agents/skills
+    skills: .
+feedback: outbox
+```
+
+Each owner skill needs a matching folder/name, frontmatter `name` and `description`,
+and a nonempty SKILL.md body. Supporting files are copied with it. Symlinks, special
+files, writable overlap, unsafe ownership/modes and duplicate/reserved names refuse
+the session. Plan output lists skill names and sources without creating a bundle.
