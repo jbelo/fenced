@@ -31,17 +31,17 @@ def main(argv=None):
             from fenced_feedback_transport import export
             return export(sys.stdin.buffer, sys.stdout.buffer)
         try: value = feedback.config(args.hub_config)
-        except (feedback.Conflict, model.Error):
-            print('Invalid feedback hub configuration', file=sys.stderr); return 2
+        except (feedback.Conflict, model.Error) as exc:
+            print('Invalid feedback hub configuration: ' + feedback.diagnostic(exc), file=sys.stderr); return 2
         result = feedback.status(value) if args.status else feedback.collect(value)
         print(json.dumps(result, indent=2))
         return 0 if args.status else result['code']
     except state.Busy:
         print('Feedback collector busy; retry later', file=sys.stderr); return 4
-    except (feedback.Conflict, state.Changed):
-        print('Feedback conflict; inspect protected collector state for recovery', file=sys.stderr); return 3
-    except model.Error:
-        print('Invalid feedback configuration or protected state', file=sys.stderr); return 2
+    except (feedback.Conflict, state.Changed) as exc:
+        print('Feedback conflict: ' + feedback.diagnostic(exc), file=sys.stderr); return 3
+    except model.Error as exc:
+        print('Invalid feedback configuration or protected state: ' + feedback.diagnostic(exc), file=sys.stderr); return 2
     except (OSError, ValueError):
         print('Feedback operation failed', file=sys.stderr); return 1
 

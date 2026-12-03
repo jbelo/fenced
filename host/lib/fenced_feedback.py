@@ -31,8 +31,45 @@ from fenced_environment import Conflict
 class Invalid(Exception): pass
 
 
+class DiagnosticConflict(Conflict):
+    """A collector-owned explanation, never formatted with input values."""
+
+
+def diagnostic(exc):
+    """Expose known validation reasons, not parser text, paths or remote payloads."""
+    if isinstance(exc, DiagnosticConflict): return str(exc)
+    message = str(exc)
+    safe = {
+        'expected nonempty text', 'expected canonical UUID', 'expected list', 'duplicate list entry',
+        'names must use 1–48 lowercase letters, digits or hyphens',
+        'invalid YAML; use plain mappings, lists and scalars', 'YAML aliases are unsupported',
+        'duplicate or non-string YAML key', 'input exceeds 1 MiB', 'invalid executor JSON',
+        'host inputs must not use symlink components', 'host input must be a regular file with one link',
+        'host input must be operator-owned and not group/world writable',
+        'host input has an untrusted writable ancestor',
+        'host input is inside an agent-writable mount; move it to protected host storage',
+        'state is inside an agent-writable mount', 'state paths must not use symlinks',
+        'untrusted state ancestor', 'state must be operator-owned',
+        'environment state directory must have mode 0700', 'state file must have mode 0600 and one link',
+        'state file changed while opening', 'state file changed while reading',
+        'environment state appeared during observation; retry',
+        'environment directory changed during lock acquisition', 'environment directory changed during observation',
+    }
+    if isinstance(exc, (m.Error, state.Changed)):
+        if message in safe: return message
+        # fields() lists trusted expected keys, never the received values/keys.
+        if re.fullmatch(r'missing or unknown fields \(expected: [a-z0-9_, ]+\)', message): return message
+        if message.startswith('manifest '):
+            for reason in sorted(safe):
+                if message.endswith(': '+reason): return 'configured manifest: '+reason
+            return 'invalid configured manifest; check its schema and protected path'
+    if isinstance(exc, OSError): return 'protected feedback input/state is inaccessible; check existence and permissions'
+    return 'invalid feedback configuration or protected state; inspect for recovery'
+
+
+
 def require(ok, message):
-    if not ok: raise Conflict(message)
+    if not ok: raise DiagnosticConflict(message)
 
 
 def now(): return datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
@@ -123,7 +160,7 @@ def purge_check(directory):
             if subdir == 'outbox':
                 state.check_path(item, directory=True)
                 require(not any(collectable(entry.name) for entry in item.iterdir()), 'uncollected feedback in outbox; collect before purge')
-            else: raise Conflict('uncollected feedback pending; collect before purge')
+            else: raise DiagnosticConflict('uncollected feedback pending; collect before purge')
 
 
 def purge(directory):
@@ -203,7 +240,7 @@ def validate_snapshot(item):
 class Source:
     def __init__(self):
         self.directory = root() / 'environments'
-        self.errors = []
+        self.errors = []; self.diagnostics = []
         self.rejected = 0
 
     def environments(self):
@@ -266,6 +303,7 @@ class Source:
                     atomic(cursor_path, {'last': str(path)})
             except (Conflict, m.Error, OSError, state.Changed, state.Busy) as exc:
                 self.errors.append({'environment': env.name, 'code': 'busy' if isinstance(exc, state.Busy) else 'recovery-required'})
+                self.diagnostics.append({'environment': env.name, 'reason': 'collector busy; retry later' if isinstance(exc, state.Busy) else diagnostic(exc)})
         return count
 
     def close_empty_session(self, env, path, provenance, record, outbox):
@@ -558,20 +596,20 @@ def collect(value):
                 source.ack(decisions, {i['id'] for i in items})
                 result['sources'].append({'name': 'local', 'filed': sum(d['outcome'] == 'filed' for d in decisions),
                                           'duplicate': duplicates, 'rejected': source.rejected + sum(d['outcome'] == 'rejected' for d in decisions),
-                                          'errors': source.errors, 'observed_at': now(), 'inventory': source.counts()})
+                                          'errors': source.errors, 'diagnostics': source.diagnostics, 'observed_at': now(), 'inventory': source.counts()})
                 result['code'] = errors_code(source.errors)
         except state.Busy:
             result['sources'].append({'name': 'local', 'error': 'busy'}); result['code'] = 4
-        except (OSError, Conflict, m.Error, state.Changed):
-            result['sources'].append({'name': 'local', 'error': 'recovery-required'}); result['code'] = 3
+        except (OSError, Conflict, m.Error, state.Changed) as exc:
+            result['sources'].append({'name': 'local', 'error': 'recovery-required', 'reason': diagnostic(exc)}); result['code'] = 3
         from fenced_feedback_transport import pull
         for remote in value['remotes']:
             try:
                 outcome = pull(hub, remote)
                 result['sources'].append(outcome)
                 result['code'] = combine_codes(result['code'], errors_code(outcome['errors']))
-            except (Conflict, m.Error, state.Changed):
-                result['sources'].append({'name':remote['name'], 'error':'protocol-conflict'})
+            except (Conflict, m.Error, state.Changed) as exc:
+                result['sources'].append({'name':remote['name'], 'error':'protocol-conflict', 'reason':diagnostic(exc)})
                 result['code'] = 3
             except (OSError, ValueError):
                 result['sources'].append({'name':remote['name'], 'error':'transport-failed'})

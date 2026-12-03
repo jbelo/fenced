@@ -71,7 +71,7 @@ def change(action, config_path=None, launcher=None, interval=300):
         if previous:
             f.require(previous['sha256']==expected, 'timer config changed; remove before installing replacement')
         elif command('print',target)==0:
-            raise f.Conflict('unmanaged loaded timer label; refusing replacement')
+            raise f.DiagnosticConflict('unmanaged loaded timer label; refusing replacement')
         # Intent precedes publication; retries own only this exact digest/path.
         f.atomic(record, {'version':1,'label':LABEL,'path':str(plist),'sha256':expected,'phase':'pending'})
         f.atomic(plist,content)

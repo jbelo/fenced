@@ -23,7 +23,7 @@ class Wire:
     def read(self, eof=False):
         deadline = time.monotonic() + self.timeout
         while b'\n' not in self.buffer:
-            if len(self.buffer) > MAX_LINE: raise f.Conflict('oversized feedback frame')
+            if len(self.buffer) > MAX_LINE: raise f.DiagnosticConflict('oversized feedback frame')
             wait = deadline - time.monotonic()
             if wait <= 0 or not select.select([self.fd], [], [], wait)[0]: raise TimeoutError('feedback read timeout')
             chunk = os.read(self.fd, 65536)
@@ -36,7 +36,7 @@ class Wire:
         try:
             value = json.loads(line.decode('utf-8'), object_pairs_hook=state._pairs,
                                parse_constant=lambda _: f.require(False, 'invalid JSON constant'))
-        except (ValueError, UnicodeError, RecursionError): raise f.Conflict('invalid feedback JSON')
+        except (ValueError, UnicodeError, RecursionError): raise f.DiagnosticConflict('invalid feedback JSON')
         f.require(type(value) is dict, 'invalid feedback frame')
         return value
 

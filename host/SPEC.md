@@ -1717,3 +1717,9 @@ environment and exit sessions first. This does not assess readiness or authorize
 mutation. `fenced plan --json` returns the full existing live envelope with unchanged
 exit codes. Machine readers must use `--json`; `fenced model plan [--live]` and
 `validate` retain their existing JSON output.
+
+Collector CLI validation/conflict diagnostics include collector-owned reasons and
+known safe schema/path-validation explanations. Do not echo raw parser exceptions,
+input values, draft text, credentials, paths embedded in exceptions, or remote errors.
+Local per-source diagnostics carry the same safe reasons without changing the export
+wire format or existing exit codes.
