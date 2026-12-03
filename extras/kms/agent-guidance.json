@@ -1,0 +1,10 @@
+{
+  "id": "kms",
+  "guidance": {
+    "fragment": "agent-context.md",
+    "skills": [
+      "skills/kms-connect",
+      "skills/kms-run"
+    ]
+  }
+}

@@ -66,5 +66,11 @@
       "uid": 999,
       "gid": 999
     }
+  },
+  "guidance": {
+    "fragment": "agent-context.md",
+    "skills": [
+      "skills/cassandra-connect"
+    ]
   }
 }

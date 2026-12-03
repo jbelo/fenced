@@ -3,6 +3,16 @@ name: public-api-run
 description: Run and diagnose a host-built Public API JAR inside the agent container, optionally in tmux, and prepare local runtime configuration when explicitly requested. Excludes builds and database provisioning.
 ---
 
+## Manifest session contract
+Read /context/fenced/AGENTS.md for the declared skill set and capabilities. Tooling
+does not provision services. Use session variables (CASSANDRA_HOST/CASSANDRA_PORT,
+FDB_CLUSTER_FILE, BAO_ADDR, KAFKA_BROKERS, XKS_ENDPOINT/XKS_CA_FILE) only when their
+capabilities are enabled. Translate them into the selected project config format;
+never assume sample defaults are reachable. KMS endpoint placeholders must be filled
+from explicit owner/project configuration. Report missing/on-demand dependencies to
+the host operator; no host provisioning or credential discovery is authorized.
+
+
 # Run local Public API
 
 Work inside the existing agent container. The developer normally supplies runtime
@@ -37,7 +47,7 @@ metadata to make runtime setup work. Report revision uncertainty instead.
 Check Java with `java -version` and verify required files are readable. Java 25
 is included in `go-agent-java` and `go-agent-all`. Inspect the supplied config for
 its listener port and service endpoints. Cassandra normally uses
-`go-agent-cassandra:9042`; KMS uses `http://go-agent-kms-gva2:8080`.
+`cassandra:9042`; KMS uses `<operator-supplied-kms-gva-endpoint>`.
 The stock dev profile alone is not the prepared local config.
 For missing TLS, check the selected checkout's Makefile: its host-side
 `make prepare-tls` target creates self-signed local development material, whereas
@@ -109,10 +119,10 @@ Inspect the checkout's current Aero configuration and preserve its includes,
 references, and unrelated settings. For the selected local profile:
 
 - Set `[:cassandra :contact-points]` to the supplied Cassandra endpoint (normally
-  `["go-agent-cassandra"]`). The stock `:dev` profile does not read this value
+  `["cassandra"]`). The stock `:dev` profile does not read this value
   from `CASSANDRA_URL`.
 - Set `[:client :kms :server]` to the supplied KMS endpoint (normally
-  `"http://go-agent-kms-gva2:8080"`). The stock `:dev` value is `nil`; setting
+  `"<operator-supplied-kms-gva-endpoint>"`). The stock `:dev` value is `nil`; setting
   `KMS_URL` alone does not override it. Use localhost only when KMS actually runs
   in the same container. For an explicitly supplied plain-HTTP KMS endpoint,
   configure the KMS client without TLS (remove its `:tls` entry or use the
@@ -140,7 +150,7 @@ The included `resource-lock/entities/config.edn` can have its own Cassandra
 settings. Inspect that resource in the available dependency source or built JAR
 and its selected profile; a top-level override may not reach it. If it reads
 `CASSANDRA_URL`, supply the same container-visible host in the JAR process's
-environment, for example `CASSANDRA_URL=go-agent-cassandra java -jar ...`.
+environment, for example `CASSANDRA_URL="$CASSANDRA_HOST" java -jar ...`.
 If it reads `ID_META_CONTACT_POINTS`, supply that variable instead or as well,
 as required by the actual resource. Do not assume those variables configure the
 top-level dev profile.
@@ -243,7 +253,7 @@ authorization remain enabled.
    API process, not KMS. From `modules/backend`, the verified launch was:
 
 ```sh
-CASSANDRA_URL=go-agent-cassandra java -Xmx512m -jar target/public-api.jar --file ../../.local/config.edn --profile dev
+CASSANDRA_URL="$CASSANDRA_HOST" java -Xmx512m -jar target/public-api.jar --file ../../.local/config.edn --profile dev
 ```
 
 6. Run all applicable acceptance checks below, including the real client's

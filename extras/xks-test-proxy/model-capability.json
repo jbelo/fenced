@@ -59,5 +59,11 @@
     "session": {
       "environment": {}
     }
+  },
+  "guidance": {
+    "fragment": "agent-context.md",
+    "skills": [
+      "skills/xks-test-proxy-use"
+    ]
   }
 }

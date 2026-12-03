@@ -3,6 +3,16 @@ name: kms-run
 description: Start and diagnose a supplied native KMS binary inside an agent container using prepared root keys, recovery material, and an existing FoundationDB service. Use for requested local process startup, not container or database provisioning.
 ---
 
+## Manifest session contract
+Read /context/fenced/AGENTS.md for the declared skill set and capabilities. Tooling
+does not provision services. Use session variables (CASSANDRA_HOST/CASSANDRA_PORT,
+FDB_CLUSTER_FILE, BAO_ADDR, KAFKA_BROKERS, XKS_ENDPOINT/XKS_CA_FILE) only when their
+capabilities are enabled. Translate them into the selected project config format;
+never assume sample defaults are reachable. KMS endpoint placeholders must be filled
+from explicit owner/project configuration. Report missing/on-demand dependencies to
+the host operator; no host provisioning or credential discovery is authorized.
+
+
 # Run native KMS in an agent container
 
 Use the selected KMS checkout and supplied Linux binary. Resolve its revision,

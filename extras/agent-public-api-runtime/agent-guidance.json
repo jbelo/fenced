@@ -1,0 +1,9 @@
+{
+  "id": "agent-public-api-runtime",
+  "guidance": {
+    "fragment": "agent-context.md",
+    "skills": [
+      "skills/public-api-run"
+    ]
+  }
+}

@@ -25,7 +25,8 @@ def normalize(entries, filename, workspace, snapshot=False):
             root=(registered.parent/w['root']).resolve()
             writes.extend((root/p).resolve() for p in w['writable'])
     for item in entries:
-        m.fields(item,('source','name')); name=m.name(item['name'])
+        m.fields(item,('source','name'),('skills',)); name=m.name(item['name'])
+        m.require(name != 'fenced', 'context name fenced is reserved')
         m.require(name not in names,'context names must be unique'); names.add(name)
         source=Path(m.string(item['source'])).expanduser()
         if not source.is_absolute(): source=Path(filename).parent/source
@@ -41,7 +42,16 @@ def normalize(entries, filename, workspace, snapshot=False):
             for parent in resolved.parents:
                 info=parent.stat(); sticky=info.st_uid==0 and bool(info.st_mode & stat.S_ISVTX)
                 m.require(info.st_uid in (0,os.getuid()) and (not info.st_mode & 0o022 or sticky),'untrusted context ancestor')
-            m.require(not any(overlap(resolved,p.resolve()) for p in protected),'context overlaps protected host config/state/code')
+            # Explicit skill declarations may expose only the skill leaf, never
+            # an agent's authentication/configuration parent directory.
+            skill_parent = next((home/p for p in ('.agents','.codex','.claude')
+                                 if 'skills' in item and m.within(resolved,home/p/'skills')), None)
+            blocked = [p for p in protected if p != skill_parent]
+            m.require(not any(overlap(resolved,p.resolve()) for p in blocked),'context overlaps protected host config/state/code')
             m.require(not any(overlap(resolved,p) for p in writes),'context overlaps a writable workspace path')
-        result.append({'name':name,'source':str(resolved)})
+        entry = {'name':name,'source':str(resolved)}
+        if 'skills' in item:
+            from fenced_guidance import safe_relative
+            entry['skills'] = str(safe_relative(item['skills']))
+        result.append(entry)
     return sorted(result,key=lambda x:x['name'])

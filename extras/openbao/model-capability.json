@@ -52,5 +52,11 @@
         "BAO_TOKEN": "local-openbao-dev-only"
       }
     }
+  },
+  "guidance": {
+    "fragment": "agent-context.md",
+    "skills": [
+      "skills/openbao-connect"
+    ]
   }
 }

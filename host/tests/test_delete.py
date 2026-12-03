@@ -33,9 +33,9 @@ class DeleteTests(unittest.TestCase):
 
     def test_session_refusal_precedes_any_write_and_delete_cleans_inactive(self):
         self.execute('create');session=self.execute('session',command='sleep 40')
-        directory=self.instance().directory;before={p.name:p.read_bytes() for p in directory.iterdir()};calls=len(self.docker.calls)
+        directory=self.instance().directory;before={str(p.relative_to(directory)):p.read_bytes() for p in directory.rglob('*') if p.is_file()};calls=len(self.docker.calls)
         with self.assertRaisesRegex(e.Conflict,'delete.*--sessions'):self.execute('delete')
-        self.assertEqual(before,{p.name:p.read_bytes() for p in directory.iterdir()});self.assertEqual(calls,len(self.docker.calls))
+        self.assertEqual(before,{str(p.relative_to(directory)):p.read_bytes() for p in directory.rglob('*') if p.is_file()});self.assertEqual(calls,len(self.docker.calls))
         self.execute('delete',sessions=True)
         self.assertFalse(any(k[0]=='container' for k in self.docker.objects))
 

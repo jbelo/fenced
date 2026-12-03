@@ -57,6 +57,16 @@
                 install -m 0644 ${./host/lib/fenced_feedback_transport.py} "$out/lib/fenced_feedback_transport.py"
                 install -m 0644 ${./host/lib/fenced_feedback.py} "$out/lib/fenced_feedback.py"
                 install -m 0644 ${./host/lib/fenced_home_import.py} "$out/lib/fenced_home_import.py"
+                install -m 0644 ${./host/lib/fenced_guidance.py} "$out/lib/fenced_guidance.py"
+                mkdir -p "$out/lib/guidance-extras"
+                ${lib.concatMapStrings (dir: if builtins.pathExists (dir + "/agent-context.md") then ''
+                  mkdir -p "$out/lib/guidance-extras/${builtins.baseNameOf dir}"
+                  cp ${dir}/agent-context.md "$out/lib/guidance-extras/${builtins.baseNameOf dir}/"
+                  for file in ${dir}/model-capability.json ${dir}/agent-guidance.json; do
+                    if [ -f "$file" ]; then cp "$file" "$out/lib/guidance-extras/${builtins.baseNameOf dir}/"; fi
+                  done
+                  cp -R ${dir}/skills "$out/lib/guidance-extras/${builtins.baseNameOf dir}/"
+                '' else "") extraDirs}
                 install -m 0644 ${./host/lib/fenced_context.py} "$out/lib/fenced_context.py"
                 install -m 0644 ${./host/lib/fenced_model.py} "$out/lib/fenced_model.py"
                 install -m 0644 ${./host/lib/fenced_state.py} "$out/lib/fenced_state.py"

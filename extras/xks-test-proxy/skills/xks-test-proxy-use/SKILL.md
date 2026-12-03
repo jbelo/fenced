@@ -3,6 +3,10 @@ name: xks-test-proxy-use
 description: Use the local TLS/SigV4 XKS test proxy, configure client trust, and inspect logs over its authorized root SSH connection.
 ---
 
+Use session XKS_ENDPOINT and XKS_CA_FILE, preserving the endpoint path and TLS
+verification. The guide declares the service/start policy, not current availability.
+
+
 # Use the XKS test proxy
 
 Use the developer's overrides when supplied; these are local harness defaults, not live service status. Report missing services, tools, schemas, or credentials to the developer. Container provisioning and persistent-state cleanup remain host responsibilities.

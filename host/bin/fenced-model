@@ -66,6 +66,8 @@ def main(argv=None):
             pool_names.update(model.strings(record.get('pools', [])))
         pools = model.load_pool_registry(pool_names, writable, args.pool_directory)
         result = model.plan(filename.stem, manifest, record, load(args.observed), args.session, pools)
+        from fenced_guidance import inventory
+        result['guidance'] = {'skills': inventory(manifest)}
         print(json.dumps(result, indent=2, sort_keys=True))
         return 3 if result['conflicts'] or result['requires_new_environment'] else 0
     except (model.Error, OSError, ValueError, TypeError, AttributeError, RecursionError) as exc:

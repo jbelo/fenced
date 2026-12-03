@@ -130,7 +130,7 @@ def catalog():
     result = {}
     for path in sorted(paths):
         item = read_data(path)
-        fields(item, ('id', 'modes', 'tools', 'data', 'versioned'), ('retain_internal_network', 'service'))
+        fields(item, ('id', 'modes', 'tools', 'data', 'versioned'), ('retain_internal_network', 'service', 'guidance'))
         require(type(item.get('retain_internal_network', False)) is bool, 'invalid network retention descriptor')
         key = name(item['id'])
         require(key not in result, 'duplicate capability descriptor')
@@ -171,7 +171,7 @@ def domain_rule(value):
 
 def normalize(value, filename, writable=(), descriptors=None, snapshot=False):
     p = copy.deepcopy(value)
-    fields(p, ('version', 'runtime', 'workspace', 'image', 'storage', 'egress', 'capabilities'), ('context', 'feedback'))
+    fields(p, ('version', 'runtime', 'workspace', 'image', 'storage', 'egress', 'capabilities'), ('context', 'feedback', 'guidance'))
     require(type(p['version']) is int and p['version'] == 1, 'unsupported manifest version')
     fields(p['runtime'], ('context',))
     name(p['runtime']['context'])
@@ -195,6 +195,10 @@ def normalize(value, filename, writable=(), descriptors=None, snapshot=False):
     elif 'context' in p:
         require(type(p['context']) is list, 'context must be a list')
         del p['context']
+    if 'guidance' in p:
+        from fenced_guidance import normalize as normalize_guidance
+        p['guidance'] = normalize_guidance(p['guidance'])
+        if not p['guidance']['extras']: del p['guidance']
     # Conservative: do not keep security policy anywhere in its own agent workspace,
     # even a currently read-only subtree. Additional mounts come from trusted host input.
     if not snapshot:
@@ -344,7 +348,7 @@ def desired(environment, p, descriptors=None):
 
 
 def resource_manifest(manifest):
-    return {k:v for k,v in manifest.items() if k not in ('context', 'feedback')}
+    return {k:v for k,v in manifest.items() if k not in ('context', 'feedback', 'guidance')}
 
 
 def changes(before, after):
@@ -353,7 +357,7 @@ def changes(before, after):
     result = []
     for key in sorted(set(before) | set(after)):
         if before.get(key) != after.get(key):
-            if key in ('context', 'feedback'):
+            if key in ('context', 'feedback', 'guidance'):
                 result.append({'field': key, 'class': 'new-sessions-only'})
                 continue
             identity_change = key in ('runtime', 'storage') or (key == 'workspace' and before[key]['root'] != after[key]['root'])

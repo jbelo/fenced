@@ -3,6 +3,16 @@ name: public-api-clojure
 description: Use Public API Clojure tooling with host-prepared repo-local dependency caches in an agent container. Use for CLI or development-client configuration, not host builds or provisioning.
 ---
 
+## Manifest session contract
+Read /context/fenced/AGENTS.md for the declared skill set and capabilities. Tooling
+does not provision services. Use session variables (CASSANDRA_HOST/CASSANDRA_PORT,
+FDB_CLUSTER_FILE, BAO_ADDR, KAFKA_BROKERS, XKS_ENDPOINT/XKS_CA_FILE) only when their
+capabilities are enabled. Translate them into the selected project config format;
+never assume sample defaults are reachable. KMS endpoint placeholders must be filled
+from explicit owner/project configuration. Report missing/on-demand dependencies to
+the host operator; no host provisioning or credential discovery is authorized.
+
+
 # Use Public API Clojure tooling
 
 Use the developer's overrides when supplied; these are local harness defaults, not live service status. Report missing services, tools, schemas, or credentials to the developer. Container provisioning and persistent-state cleanup remain host responsibilities.
@@ -48,15 +58,15 @@ Tool availability alone does not mean the application or its dependencies are re
 Public API consumes Cassandra and calls KMS; Cassandra itself does not point
 to KMS. KMS uses FoundationDB, not Cassandra, for its own storage.
 
-Public API test profiles accept `CASSANDRA_URL=go-agent-cassandra`. The current
+Public API test profiles accept `CASSANDRA_URL="$CASSANDRA_HOST"`. The current
 development profile instead hardcodes Cassandra localhost and a nil KMS server;
 `CASSANDRA_URL` and `KMS_URL` alone do not override that development profile.
 For a development client, the relevant overrides to the loaded configuration are:
 
 ```clojure
 (-> @dev/config
-    (assoc-in [:cassandra :contact-points] ["go-agent-cassandra"])
-    (assoc-in [:client :kms :server] "http://go-agent-kms-gva2:8080"))
+    (assoc-in [:cassandra :contact-points] ["cassandra"])
+    (assoc-in [:client :kms :server] "<operator-supplied-kms-gva-endpoint>"))
 ```
 
 Choose the other KMS endpoint for the other zone. This configures two clients,

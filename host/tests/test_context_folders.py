@@ -39,7 +39,7 @@ class ContextFolderTests(fixtures.EnvironmentTests):
         self.assertTrue(all(v['Id']==self.docker.objects[k]['Id'] for k,v in before.items()))
         del self.manifest['context'];self.path.write_text(json.dumps(self.manifest))
         other=self.execute('session',command='true')
-        self.assertFalse(any(x['Destination'].startswith('/context/') for x in self.docker.objects['container',other['name']]['Mounts']))
+        self.assertFalse(any(x['Destination']=='/context/notes' for x in self.docker.objects['container',other['name']]['Mounts']))
     def test_context_refuses_unsafe_paths_and_names(self):
         protected=self.home/'.ssh';protected.mkdir()
         alias=self.root/'alias';alias.symlink_to(self.context,target_is_directory=True)

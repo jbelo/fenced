@@ -513,7 +513,7 @@ class Environment:
                              '--mount', f'type=bind,src={self.directory / "squid.conf"},dst=/etc/squid/squid.conf,readonly',
                              self.images['egress'])
 
-    def ephemeral(self, script, *, root=False, network=None, volumes=False):
+    def ephemeral(self, script, *, root=False, network=None, volumes=False, readonly_volumes=False):
         uid = str(uuid.uuid4()); name = m.resource_name(self.name, 'session', uid)
         args = ['container', 'create', '--name', name, *self.labels('session', session=uid),
                 '--network', network or 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
@@ -521,7 +521,7 @@ class Environment:
         if root: args += ['--cap-add', 'CHOWN']
         if volumes:
             for role, destination in (('agenthome', '/home/agent'), ('gomodcache', '/go/pkg/mod')):
-                args += ['--mount', f'type=volume,src={self.resource(role)["name"]},dst={destination},volume-nocopy']
+                args += ['--mount', f'type=volume,src={self.resource(role)["name"]},dst={destination},volume-nocopy' + (',readonly' if readonly_volumes else '')]
         cid = self.docker.call(*args, '--entrypoint', '/bin/sh', self.images['agent'], '-ec', script)
         try:
             output = self.docker.call('container', 'start', '--attach', cid)
@@ -598,11 +598,19 @@ class Environment:
             return None
 
     def remove_session(self, cid):
+        raw = self.session_raw(cid)
         try:
             self.docker.call('container', 'rm', cid)
         except observer.InspectionError:
             if self.session_raw(cid) is not None:
                 raise
+        if raw:
+            labels = raw['Config']['Labels']
+            sid = labels.get(observer.PREFIX + 'session-id')
+            eid = labels.get(observer.PREFIX + 'environment-id')
+            if sid and eid and labels.get(observer.PREFIX + 'role') == 'session' and raw['Name'].lstrip('/') == m.resource_name(self.name, 'session', sid):
+                from fenced_guidance import remove
+                remove(self, sid, eid)
 
     @contextmanager
     def applied(self):
@@ -702,6 +710,8 @@ class Environment:
             getattr(adapter, 'retire', lambda: None)()
         from fenced_feedback import purge as purge_feedback
         purge_feedback(self.directory)
+        from fenced_guidance import cleanup
+        cleanup(self, identity)
         for filename in ('squid.conf', 'home-import.json', 'record.json', 'runtime.json'):
             path = self.directory / filename
             state.check_path(path, self.roots)
@@ -763,6 +773,8 @@ class Environment:
         found = {(r['kind'], r['name']) for r in observed['resources']}
         missing = [r['name'] for r in self.record['resources'] if (r['kind'], r['name']) not in found and r['name'] not in missing_ok]
         require(not missing, 'verified survivors stopped; missing recorded resources still require recovery: ' + ', '.join(missing))
+        from fenced_guidance import cleanup
+        cleanup(self, self.record['environment_id'])
         return {'name': self.name, 'stopped': True, 'sessions': session_results}
 
     def service(self, action, key=None):
@@ -809,6 +821,8 @@ class Environment:
             require(selected.is_dir() and root / 'stories' in selected.parents and
                     any(m.within(selected, w) for w in writes), 'story must be beneath stories and an allowed writable subtree')
             writes = [selected]
+        import fenced_guidance as guidance
+        prepared = guidance.assemble(self.manifest, ['/workspace/' + str(p.relative_to(root)) for p in writes])
         self.preflight()
         observed, sessions, plan = self.observation()
         require(m.resource_manifest(self.record['manifest']) == m.resource_manifest(self.manifest), 'manifest changed; reconcile before launching')
@@ -841,7 +855,10 @@ class Environment:
             except (Conflict, observer.InspectionError, m.Error): health = 'stopped/unhealthy'
             optional.append(key + ': ' + health)
         if optional: print('Optional services: ' + '; '.join(optional) + '. Control them from the host with fenced service.', file=sys.stderr)
+        guidance.cleanup(self, self.record['environment_id'])
+        guidance.check_targets(self)
         uid = str(uuid.uuid4()); name = m.resource_name(self.name, 'session', uid)
+        directory = guidance.bundle(self, uid, prepared)
         args = ['container', 'create', '--name', name, *self.labels('session', session=uid),
                 '--interactive', '--tty', '--user', f'{os.getuid()}:{os.getgid()}', '--read-only', '--cap-drop', 'ALL',
                 '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:rw,mode=1777', '--tmpfs', '/run:rw',
@@ -873,10 +890,12 @@ class Environment:
                 # both cases (including bare Docker env names) before appending.
                 if variable.split('=', 1)[0].upper() in (
                     'NO_PROXY', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NODE_USE_ENV_PROXY',
-                    'SHELL', 'LANG', 'LC_CTYPE', 'TERM', 'COLORTERM',
+                    'HOME', 'SHELL', 'LANG', 'LC_CTYPE', 'TERM', 'COLORTERM',
+                    'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR',
                 ):
                     continue
                 args += ['--env', variable]
+        args += guidance.mounts(directory)
         script = command or 'export PATH="$HOME/.local/bin:$PATH"; if command -v tmux >/dev/null; then tmux new-session -A -s agent; fi; exec bash'
         identity = r'''export PATH="$HOME/.local/bin:$PATH";
 if ! getent passwd "$(id -u)" >/dev/null && [ -r /usr/local/lib/libnss_wrapper.so ]; then

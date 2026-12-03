@@ -1649,7 +1649,7 @@ locations; do not depend on a model spontaneously finding `/context/fenced`:
 | Agent | Generated instruction projection | Generated skill projection |
 | --- | --- | --- |
 | Codex | `$HOME/.codex/AGENTS.override.md` | `$HOME/.agents/skills` |
-| Pi | `$HOME/.pi/agent/AGENTS.md` and `AGENTS.override.md` | `$HOME/.agents/skills` and `$HOME/.pi/agent/skills` |
+| Pi | `$HOME/.pi/agent/AGENTS.md` and `AGENTS.override.md` | `$HOME/.agents/skills` (empty read-only legacy `.pi/agent/skills`) |
 | Claude Code | `$HOME/.claude/CLAUDE.md` | `$HOME/.claude/skills` |
 
 Project instruction/skill discovery remains agent-controlled; the generated guide is
@@ -1662,7 +1662,8 @@ or session-storage directories to force discovery. Do not mount entire `.codex`,
 To suppress stale harness copies, overlay `$HOME/.go-agent-harness.md` and
 `$HOME/.go-agent-harness/extras/AGENT.md` with short pointers to the canonical guide;
 overlay the skill discovery directories above (and legacy `$HOME/.codex/skills`)
-with the generated selection, rather than deleting or rewriting their stored contents.
+with the generated selection; legacy `.codex/skills` and `.pi/agent/skills` use empty
+read-only directories to avoid duplicate discovery. Never delete or rewrite stored contents.
 This deliberately hides **all** imported skills in those directories, including owner
 custom skills, for this session. The owner accepted this tradeoff; preserve
 all original bytes for use outside these mounts and an explicit later migration.
@@ -1689,3 +1690,20 @@ content remains owner-trusted, not certified by Fenced. Repository-discovered sk
 are outside this contract. The owner's `backlog-ticket` is not Fenced-owned: it may be
 selected from a context folder, but the guide directs feedback to `fenced-outbox` when
 feedback is enabled. No owner skill is silently rewritten or deleted.
+
+Owner skill directories must match the SKILL.md name (lowercase letters/digits/hyphens,
+up to 64 characters). Reject nested skill roots, hard links and special files. Bound
+each source file to 256 KiB and each complete bundle to 1024 files/2 MiB. Context
+skill snapshots copy supporting regular files without templating owner content.
+
+Session HOME and supported agent discovery-root variables are core-owned; adapters
+cannot redirect them. Custom invocation/configuration search paths remain unsupported.
+Client-bundled built-in skills are outside the manifest-managed selection. Codex
+0.169.0 logs that its automatic system-skill installation cannot write the read-only
+legacy skill directory; native discovery and thread initialization still succeed.
+Reclaim abandoned bundles at next shell/stop/purge only after successful Docker
+inventory confirms their session names are absent; unavailable Docker preserves them.
+
+An explicit context `skills:` declaration may select the skill leaf at or below
+`~/.agents/skills`, `~/.codex/skills`, or `~/.claude/skills`; their parent agent config
+directories remain forbidden context sources. All skill validation still applies.

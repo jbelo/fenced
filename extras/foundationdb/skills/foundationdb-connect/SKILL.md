@@ -1,29 +1,14 @@
 ---
 name: foundationdb-connect
-description: Connect to the local harness FoundationDB and diagnose cluster-file or connectivity problems from an agent container.
+description: Check declared FoundationDB using its session cluster file.
 ---
+# foundationdb-connect
 
-# Connect to FoundationDB
-
-Use the developer's overrides when supplied; these are local harness defaults, not live service status. Report missing services, tools, schemas, or credentials to the developer. Container provisioning and persistent-state cleanup remain host responsibilities.
-
-Managed manifest sessions already set `FDB_CLUSTER_FILE` to a session-local file
-under `/tmp`. Preserve that setting. Check status with the command below and report
-unavailable service or client/version errors to the developer. Do not initialize
-or reconfigure a database.
-
-For legacy environments without that variable, use the actual cluster file, normally
-`$HOME/.fdb.cluster`, installed separately by the host. A hostname alone is not
-a complete FoundationDB connection string. When no variable is set and that file exists:
-
+Use FDB_CLUSTER_FILE supplied by the session; do not invent an address or copy a
+legacy cluster file. The fdbcli/libfdb_c versions must match the declared server.
 ```sh
-: "${FDB_CLUSTER_FILE:=$HOME/.fdb.cluster}"
-export FDB_CLUSTER_FILE
-```
-
-If the cluster file is missing or points to an unreachable coordinator, report
-that to the developer. When `fdbcli` is available, inspect connectivity with:
-
-```sh
+test -n "$FDB_CLUSTER_FILE" && test -r "$FDB_CLUSTER_FILE"
 fdbcli -C "$FDB_CLUSTER_FILE" --exec 'status minimal'
 ```
+Do not initialize/reconfigure the database or dump application data. Report missing
+cluster files, tools or unavailable services to the host operator.

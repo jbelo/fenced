@@ -73,5 +73,11 @@
       "uid": 101,
       "gid": 101
     }
+  },
+  "guidance": {
+    "fragment": "agent-context.md",
+    "skills": [
+      "skills/redpanda-connect"
+    ]
   }
 }

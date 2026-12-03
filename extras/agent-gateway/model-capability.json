@@ -1,1 +1,18 @@
-{"id":"gateway","modes":["external"],"tools":["agentctl"],"data":false,"versioned":false,"retain_internal_network":true}
+{
+  "id": "gateway",
+  "modes": [
+    "external"
+  ],
+  "tools": [
+    "agentctl"
+  ],
+  "data": false,
+  "versioned": false,
+  "retain_internal_network": true,
+  "guidance": {
+    "fragment": "agent-context.md",
+    "skills": [
+      "skills/agent-gateway"
+    ]
+  }
+}

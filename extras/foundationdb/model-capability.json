@@ -1,1 +1,19 @@
-{"id":"foundationdb","modes":["managed","external"],"tools":["fdbcli:{version}","libfdb_c:{version}"],"data":true,"versioned":true}
+{
+  "id": "foundationdb",
+  "modes": [
+    "managed",
+    "external"
+  ],
+  "tools": [
+    "fdbcli:{version}",
+    "libfdb_c:{version}"
+  ],
+  "data": true,
+  "versioned": true,
+  "guidance": {
+    "fragment": "agent-context.md",
+    "skills": [
+      "skills/foundationdb-connect"
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "id": "terraform",
+  "guidance": {
+    "fragment": "agent-context.md",
+    "skills": [
+      "skills/terraform-exoscale-run"
+    ]
+  }
+}
