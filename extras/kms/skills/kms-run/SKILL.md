@@ -87,3 +87,28 @@ Public API authorization or recovery/billing behavior. For integration readiness
 follow `$HOME/.agents/skills/public-api-run/SKILL.md`: ping, KMS health, then a
 signed read-only KMS operation through Public API. Do not create keys just to
 test readiness. Stop only the process you started when a stop/restart is requested.
+
+## Authorized integration tests against managed fixtures
+
+For an explicitly requested test run, require TLS OpenBao, FoundationDB, Redpanda
+and XKS in the generated guide. On-demand dependencies must already be started by
+the host. The helper validates readiness and configures only its child command:
+
+```sh
+bash "$HOME/.agents/skills/kms-run/kms-test-env" go test ./test/...
+```
+
+This authorizes the suite's test-owned OpenBao auth/data provisioning, not changes
+to other services or owner data. Use a disposable workspace and test dependencies.
+No Docker is needed. The helper uses BAO_ADDR/BAO_CACERT/BAO_TOKEN_FILE, FDB_CLUSTER_FILE,
+KAFKA_BROKERS, XKS_ENDPOINT/XKS_CA_FILE and FENCED_SESSION_HOST; it sets the KMS external
+mode variables and SSL_CERT_FILE only for the command. Do not trace it, dump its env,
+or print tokens. It uses packaged public XKS fixture credentials, never owner keys.
+KMS owns the HTTP TokenReview listener on 0.0.0.0:18443; only one suite per session
+can bind that port. Other internal-network members can reach it. Missing readiness,
+trust or callback naming is a host prerequisite error, not permission to provision
+containers, disable TLS or inspect credentials elsewhere. No automatic test run is
+implied by selecting this extra.
+
+The helper supplies a temporary GOTMPDIR under the private home when unset, because
+session /tmp is non-executable; it removes its own build directory on exit.

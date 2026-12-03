@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Invoke with bash: generated skill resources are immutable, non-executable files.
+set +x
+set -euo pipefail
+fail() { printf 'kms-test-env: %s\n' "$1" >&2; exit 2; }
+[[ $# -gt 0 ]] || fail 'provide a command, e.g. go test ./test/...'
+[[ ${BAO_ADDR:-} == https://openbao:8443 ]] || fail 'requires managed TLS OpenBao'
+[[ -r ${BAO_CACERT:-} && -r ${BAO_TOKEN_FILE:-} && -s ${BAO_TOKEN_FILE:-} ]] || fail 'OpenBao CA/token files missing'
+[[ -r ${FDB_CLUSTER_FILE:-} && -s ${FDB_CLUSTER_FILE:-} ]] || fail 'FoundationDB cluster file missing'
+[[ -n ${KAFKA_BROKERS:-} ]] || fail 'Kafka brokers missing'
+[[ ${XKS_ENDPOINT:-} == https://xks-proxy.test:19443/example/uri/path/prefix && -r ${XKS_CA_FILE:-} ]] || fail 'XKS managed fixture/trust missing'
+[[ ${FENCED_SESSION_HOST:-} =~ ^session-[a-f0-9]{32}$ ]] || fail 'session callback name missing'
+for tool in curl fdbcli python3; do command -v "$tool" >/dev/null || fail "$tool is required"; done
+curl --fail --silent --show-error --max-time 10 --cacert "$BAO_CACERT" "$BAO_ADDR/v1/sys/health" >/dev/null || fail 'OpenBao is not ready'
+curl --fail --silent --show-error --max-time 10 --cacert "$XKS_CA_FILE" "${XKS_ENDPOINT%%/example/*}/ping" >/dev/null || fail 'XKS is not ready'
+fdbcli -C "$FDB_CLUSTER_FILE" --exec 'status minimal' --timeout 10 | grep -q 'The database is available' || fail 'FoundationDB is not ready'
+# No topic creation or service mutation: check the configured broker sockets only.
+python3 - <<'PY'
+import os,socket,sys
+try:
+    for broker in os.environ['KAFKA_BROKERS'].split(','):
+        host,port=broker.strip().rsplit(':',1)
+        with socket.create_connection((host,int(port)),timeout=5): pass
+except Exception:
+    sys.exit('kms-test-env: Kafka broker unavailable')
+PY
+export FDB_USE_EXTERNAL=true
+export XKS_PROXY_USE_EXTERNAL=true XKS_PROXY_ENDPOINT="$XKS_ENDPOINT" SSL_CERT_FILE="$XKS_CA_FILE"
+export XKS_PROXY_ACCESS_KEY=BETWEEN2TENAND3TENCHARACTERS
+export XKS_PROXY_SECRET=PleaseReplaceThisWithSomeSecretOfLength43To64
+export OPENBAO_ADDR="$BAO_ADDR" OPENBAO_TEST_CA_FILE="$BAO_CACERT" OPENBAO_TEST_ALLOW_PROVISION=true
+export OPENBAO_TEST_TOKENREVIEW_URL="http://${FENCED_SESSION_HOST}:18443"
+# Test-only admin token enters this command's environment, never Docker metadata.
+OPENBAO_TEST_ADMIN_TOKEN=$(cat "$BAO_TOKEN_FILE")
+export OPENBAO_TEST_ADMIN_TOKEN
+# Session /tmp is intentionally noexec; Go test must execute its linked binary.
+if [[ -z ${GOTMPDIR:-} ]]; then
+    mkdir -p "$HOME/.cache"
+    kms_tmp=$(mktemp -d "$HOME/.cache/kms-test.XXXXXXXX")
+    trap 'rm -rf -- "$kms_tmp"' EXIT
+    export GOTMPDIR="$kms_tmp"
+fi
+"$@"

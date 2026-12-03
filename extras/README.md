@@ -87,3 +87,6 @@ Each owner skill needs a matching folder/name, frontmatter `name` and `descripti
 and a nonempty SKILL.md body. Supporting files are copied with it. Symlinks, special
 files, writable overlap, unsafe ownership/modes and duplicate/reserved names refuse
 the session. Plan output lists skill names and sources without creating a bundle.
+
+Manifest [OpenBao](openbao/README.md) supports test TLS; [KMS](kms/README.md)
+guidance includes a command-scoped integration-test helper for external fixtures.

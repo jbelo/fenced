@@ -80,3 +80,7 @@ Capabilities select their own guidance. `guidance.extras` selects tooling-only e
 context `skills: <relative subpath>` adds validated owner skills. `feedback: outbox`
 adds `fenced-outbox`, superseding legacy inbox/_TODO advice. No refresh of an owner
 home is needed for manifest sessions; each new session snapshots the selected set.
+
+Manifest OpenBao optionally uses TLS and read-only CA/token files. The selected
+kms-run skill provides a scoped helper for requested four-dependency test runs;
+FENCED_SESSION_HOST identifies callbacks inside this environment only.
