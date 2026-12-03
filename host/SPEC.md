@@ -1329,9 +1329,9 @@ inherited from the host. Core filters adapter
 Docker `--env` arguments cannot replace them. This applies to newly created sessions;
 existing sessions are unchanged.
 
-## Agent feedback outbox v1 — proposal for owner review (2026-12-03)
+## Agent feedback outbox v1 — accepted (2026-12-03)
 
-This section is a proposed contract, not implemented behavior. It does not authorize
+The owner accepted this contract with the decisions recorded on 2026-12-03. It does not authorize
 agent writes to the hub, network access, credentials, installation or deployment.
 Agent feedback is untrusted ticket input, never an instruction to the collector.
 
@@ -1343,8 +1343,9 @@ Changing it affects new sessions only and does not recreate environment resource
 `<state>/environments/<env>/outbox/<session-uuid>/`. No other session directory,
 collector metadata, pending/rejected directory or hub path is mounted. No capability,
 Docker socket, credential or egress grant is added. Session removal leaves drafts;
-stop/delete retain drafts and collector receipts. Purge refuses while unresolved
-outbox/pending/rejected data exists; explicit operator archival/removal is separate.
+stop/delete retain drafts and collector receipts. Purge refuses while uncollected
+outbox or pending data exists; it removes rejected and already-collected source data.
+Hub deduplication receipts and filed inbox tickets are not environment resources.
 Opting out does not discard or prevent collection of older drafts.
 
 Before session creation, core allocates its existing session UUID and persists a
@@ -1359,7 +1360,7 @@ Source-host UUID is allocated once in host state, independent of hostname, Docke
 ID and environment recreation. Hostnames and hub remote names are display labels.
 Do not silently regenerate missing provenance for existing drafts.
 
-**Proposed cap interpretation requiring owner acceptance:** accept at most 16 draft
+**Accepted intake caps (no hard quota in v1):** accept at most 16 draft
 files / 4 MiB per session per collection, each at most 256 KiB (raw UTF-8 bytes).
 Bound every read before allocation, including frontmatter (16 KiB, scalar depth 1),
 filenames and rejection diagnostics. Batches globally contain at most 256 drafts /
@@ -1369,11 +1370,9 @@ without reading their full contents. Reject nonregular entries and nested direct
 without traversing them. A session directory is not recursively scanned.
 
 These are intake/processing caps, **not an agent-writable disk quota**. A plain bind
-mount cannot enforce portable byte/inode limits. V1 recommends documenting that
-limit rather than adding privileged quota/filesystem management. If the acceptance
-criterion requires hard writable-space/file-count caps, that must be resolved before
-implementation: use an enforceable storage backend or revise the drop interface;
-do not represent collector limits as protection from agent disk exhaustion.
+mount cannot enforce portable byte/inode limits. The owner accepted this limitation for v1; agents can already fill their writable
+story folders and homes. Do not represent collector limits as protection from agent
+disk exhaustion. Hard storage quotas are outside v1.
 
 ### Draft format and validation
 
@@ -1388,9 +1387,9 @@ A draft is UTF-8 Markdown without NUL, with one YAML frontmatter mapping. Requir
 critical, default medium), `project` (simple slug, <=64 characters). Reject unknown
 keys, duplicate YAML keys, aliases/tags, nested values, invalid encodings and invalid
 types. In particular agents may not supply status, provenance, IDs, dates or paths.
-Required body headings: an H1 matching story, and H2 Problem, Goal, Scope,
-Implementation Notes, Acceptance Criteria. Require at least one unchecked `- [ ]`
-criterion; section bodies must be nonempty. Body text is retained as inert Markdown,
+Only a nonempty body is required. Agent guidance recommends an H1 matching story,
+H2 Problem, Goal, Scope, Implementation Notes and Acceptance Criteria, plus unchecked
+criteria, but validation does not require these headings. Body text is retained as inert Markdown,
 never evaluated, interpolated into shell commands or automatically curated. Rendering
 Markdown is outside collector authority; the owner reviews links and embedded text.
 
@@ -1445,7 +1444,8 @@ Pending immutable snapshots and metadata live outside all mounts in protected so
 collector state. Preserve them until an authenticated hub acknowledgement is applied.
 Invalid local captures go to protected `rejected/` with a bounded reason and provenance.
 For oversized/unsafe entries, retain the quarantined entry and metadata without copying
-or traversing its contents. No automatic expiry or recursive deletion of rejections.
+or traversing its contents. No automatic expiry of rejections; explicit environment purge removes them once
+no uncollected drafts remain.
 Source collection can continue after environment deletion from retained provenance;
 missing registered policy/state is reported as an error, never reconstructed from
 names or agent files. Collection never launches sessions or changes Docker resources.
@@ -1579,3 +1579,7 @@ per-session isolation; bounded hostile entries; final inbox schema; collision ha
 crash at capture/publication/receipt/ack; dropped ack dedup; reject persistence;
 concurrent collects; read-only status; synthetic local/fake-SSH end-to-end before any
 separately authorized remote live check.
+
+Agent context documents optional `/outbox`, the minimal draft format, recommended
+headings and `.tmp`-then-rename submission. Absence of `/outbox` means feedback is off;
+agents must not create alternative host paths or request egress to submit feedback.
