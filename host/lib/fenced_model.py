@@ -171,7 +171,7 @@ def domain_rule(value):
 
 def normalize(value, filename, writable=(), descriptors=None, snapshot=False):
     p = copy.deepcopy(value)
-    fields(p, ('version', 'runtime', 'workspace', 'image', 'storage', 'egress', 'capabilities'), ('context',))
+    fields(p, ('version', 'runtime', 'workspace', 'image', 'storage', 'egress', 'capabilities'), ('context', 'feedback'))
     require(type(p['version']) is int and p['version'] == 1, 'unsupported manifest version')
     fields(p['runtime'], ('context',))
     name(p['runtime']['context'])
@@ -187,6 +187,8 @@ def normalize(value, filename, writable=(), descriptors=None, snapshot=False):
         writes.append(str(child.relative_to(root)))
     require(len(writes) == len(set(writes)), 'duplicate canonical writable path')
     p['workspace'] = {'root': str(root), 'writable': sorted(writes)}
+    require(p.get('feedback', 'off') in ('off', 'outbox'), 'feedback must be off or outbox')
+    if p.get('feedback') == 'off': del p['feedback']
     if p.get('context'):
         from fenced_context import normalize as normalize_context
         p['context'] = normalize_context(p['context'], filename, p['workspace'], snapshot)
@@ -342,7 +344,7 @@ def desired(environment, p, descriptors=None):
 
 
 def resource_manifest(manifest):
-    return {k:v for k,v in manifest.items() if k != 'context'}
+    return {k:v for k,v in manifest.items() if k not in ('context', 'feedback')}
 
 
 def changes(before, after):
@@ -351,7 +353,7 @@ def changes(before, after):
     result = []
     for key in sorted(set(before) | set(after)):
         if before.get(key) != after.get(key):
-            if key == 'context':
+            if key in ('context', 'feedback'):
                 result.append({'field': key, 'class': 'new-sessions-only'})
                 continue
             identity_change = key in ('runtime', 'storage') or (key == 'workspace' and before[key]['root'] != after[key]['root'])

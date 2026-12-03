@@ -641,6 +641,9 @@ class Environment:
             observed, active, plan = self.observation(permit_pending=True)
             self.require_sessions(active, sessions, 'delete')
             if not self.record: return {'name': self.name, 'state': 'absent'}
+            if purge:
+                from fenced_feedback import purge_check
+                purge_check(self.directory)
             retained_roles = set().union(*(getattr(self.adapters[key], 'retained_roles', lambda: set())() for key in self.manifest['capabilities']))
             def keep(resource): return not purge and (resource['kind'] == 'volume' or resource['role'] in retained_roles)
             verb = 'purge' if purge else 'delete'
@@ -668,6 +671,7 @@ class Environment:
             for session in remaining:
                 require(not session['active'], 'session remains active; refusing delete')
                 self.remove_session(session['id'])
+            if purge: purge_check(self.directory)
             for step in journal['steps']:
                 observed = self.verify_delete(journal)
                 found = next((r for r in observed['resources'] if r['kind'] == step['kind'] and r['name'] == step['name']), None)
@@ -696,6 +700,8 @@ class Environment:
             self.save('operation', journal)
         for adapter in self.adapters.values():
             getattr(adapter, 'retire', lambda: None)()
+        from fenced_feedback import purge as purge_feedback
+        purge_feedback(self.directory)
         for filename in ('squid.conf', 'home-import.json', 'record.json', 'runtime.json'):
             path = self.directory / filename
             state.check_path(path, self.roots)
@@ -843,6 +849,10 @@ class Environment:
                 '--workdir', '/workspace/' + str(selected.relative_to(root)), '--env', 'HOME=/home/agent',
                 '--env', 'SHELL=/bin/bash', '--env', 'LANG=C.UTF-8', '--env', 'LC_CTYPE=C.UTF-8',
                 '--env', 'TERM=xterm-256color', '--env', 'COLORTERM=truecolor']
+        if self.manifest.get('feedback') == 'outbox':
+            from fenced_feedback import session_outbox
+            outbox = session_outbox(self, uid, str(selected.relative_to(root)) if story else None)
+            args += ['--mount', f'type=bind,src={outbox},dst=/outbox,bind-recursive=disabled']
         for folder in self.manifest.get('context', []):
             args += ['--mount', f'type=bind,src={folder["source"]},dst=/context/{folder["name"]},readonly,bind-recursive=disabled']
         for path in writes:

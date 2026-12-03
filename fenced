@@ -29,6 +29,7 @@ Usage: fenced COMMAND [ARGS...]
   host-shell            Enter the pinned host tool shell
   exec COMMAND [ARGS...]  Run a host command with pinned tools
   doctor [ARGS...]       Check host readiness
+  collect [--status]    Collect agent feedback using protected hub.yaml
   install [OPTIONS]     Install reviewed Fenced code outside workspaces
 
 Context folders: init --context-folder NAME=PATH (repeatable), read-only /context/NAME.
@@ -39,7 +40,7 @@ HELP
 command=${1:---help}
 case "$command" in
   -h|--help|help) usage; exit 0 ;;
-  install|pool|service|model|import-home|configure|template|shell|host-shell|exec|doctor|validate|plan|init|create|delete|launch|meta|story|start|stop|refresh-service|upgrade-agent) shift ;;
+  collect|install|pool|service|model|import-home|configure|template|shell|host-shell|exec|doctor|validate|plan|init|create|delete|launch|meta|story|start|stop|refresh-service|upgrade-agent) shift ;;
   *) printf 'Unknown command: %s\n' "$command" >&2; usage >&2; exit 2 ;;
 esac
 if [[ "$command" == exec && $# == 0 ]]; then
@@ -101,6 +102,7 @@ nix_ref="$checkout#host"
 nix_args=(--extra-experimental-features 'nix-command flakes' develop --no-update-lock-file "$nix_ref")
 case "$command" in
   install) exec nix "${nix_args[@]}" --command python3 "$checkout/host/install.py" --source "$checkout" "$@" ;;
+  collect) exec nix "${nix_args[@]}" --command fenced-collect "$@" ;;
   service) exec nix "${nix_args[@]}" --command fenced-service "$@" ;;
   pool) exec nix "${nix_args[@]}" --command fenced-pool "$@" ;;
   model) exec nix "${nix_args[@]}" --command fenced-model "$@" ;;

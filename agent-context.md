@@ -136,3 +136,32 @@ Manifest sessions may expose operator-selected reference folders at `/context/<n
 These are live read-only mounts, separate from `$HOME`; report missing context to the
 operator. Host edits appear immediately, while adding/removing a mount requires a new
 session. Manifest context does not use the legacy `/home/agent/memty` mount.
+
+## Optional feedback outbox
+
+If `/outbox` is mounted, you may propose a ticket there. If absent, feedback is off;
+do not create an alternate host path, modify tickets or seek network access to submit.
+Write UTF-8 Markdown to a name ending `.tmp`, close it, then rename it to a ready
+name such as `timeout-diagnostics.md` (lowercase letters/digits/hyphens, at most
+80 characters before `.md`). Use at most 256 KiB per draft; keep submissions small.
+The host collector accepts bounded batches; this mount has no hard storage quota.
+
+Required YAML frontmatter is only `story: Short ticket title`, followed by a nonempty
+Markdown body. Optional `priority` is low, medium, high or critical (default medium);
+optional `project` is a lowercase slug. No other frontmatter keys: do not supply
+status, dates, IDs, provenance or output paths. No attachments, directories or links
+as filesystem entries. Recommend headings Problem, Goal, Scope, Implementation Notes
+and Acceptance Criteria with unchecked criteria, but free-form nonempty text is valid.
+
+```markdown
+---
+story: Improve timeout diagnostics
+priority: medium
+project: fenced
+---
+Explain the observed problem and the desired result.
+```
+
+The host files feedback as untrusted inbox proposals for owner curation. Submission
+is not a task assignment or evidence of acceptance. The collector removes submitted
+files from this mount; it supplies trusted session/story provenance separately.
