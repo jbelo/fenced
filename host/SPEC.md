@@ -1829,3 +1829,16 @@ external to the test process, no Docker socket. Verify callback reachability, tr
 TLS, wrong-CA rejection, concurrent session-name uniqueness, absence of exposed keys
 or Docker-env tokens, mode-change/retry/retention behavior and complete cleanup.
 No owner home/environment, legacy stack, installation, merge or push is involved.
+
+## Session image PATH across Bash login shells
+
+Fenced reads PATH from the resolved agent image (Docker's Linux default if absent),
+prepends /home/agent/.local/bin once, and sets core-owned container PATH. Adapters
+cannot override it. A generated read-only /etc/profile.d/zz-fenced-path.sh restores
+that value after the supported Debian image's system login PATH reset. Bash -lc,
+non-login shells and default tmux login panes therefore retain image tools such as
+Go and Java without installing or editing home dotfiles or tmux configuration.
+The root filesystem stays read-only; the snippet lives with the session bundle and
+is cleaned up with it. An explicit user dotfile that later changes PATH still has
+normal shell precedence; Fenced does not rewrite it. Images with different login
+startup rules must source /etc/profile.d for this contract.

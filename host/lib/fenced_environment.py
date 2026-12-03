@@ -827,6 +827,20 @@ class Environment:
             result.append({'service': k, 'status': status, 'start': 'on-demand' if self.on_demand(k) else 'with-environment'})
         return {'name': self.name, 'services': result}
 
+    def session_path(self, directory):
+        # Read the resolved image, not the operator's PATH or a prior home.
+        config = self.docker.run('image', 'inspect', self.images['agent'])[0]['Config']
+        values = [entry[5:] for entry in (config.get('Env') or []) if entry.startswith('PATH=')]
+        # Docker supplies this default for Linux images without their own PATH.
+        image_path = values[-1] if values else '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+        require(isinstance(image_path, str) and image_path and '\n' not in image_path and '\x00' not in image_path,
+                'image PATH must be a nonempty single line')
+        local = '/home/agent/.local/bin'
+        path = ':'.join([local] + [part for part in image_path.split(':') if part != local])
+        profile = directory / 'session-path.sh'
+        atomic(profile, '# Fenced session image toolchain PATH; generated, read-only.\nexport PATH=' + shlex.quote(path) + '\n')
+        return path, profile
+
     def session_host(self, uid):
         alias = 'session-' + uuid.UUID(uid).hex
         network = self.resource('internal')['name']
@@ -887,11 +901,13 @@ class Environment:
         uid = str(uuid.uuid4()); name = m.resource_name(self.name, 'session', uid)
         session_host = self.session_host(uid)
         directory = guidance.bundle(self, uid, prepared)
+        session_path, profile = self.session_path(directory)
         args = ['container', 'create', '--name', name, *self.labels('session', session=uid),
                 '--interactive', '--tty', '--user', f'{os.getuid()}:{os.getgid()}', '--read-only', '--cap-drop', 'ALL',
                 '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:rw,mode=1777', '--tmpfs', '/run:rw',
                 '--network', self.resource('internal')['name'], '--mount', f'type=bind,src={root},dst=/workspace,readonly',
                 '--workdir', '/workspace/' + str(selected.relative_to(root)), '--env', 'HOME=/home/agent',
+                '--env', 'PATH=' + session_path, '--mount', f'type=bind,src={profile},dst=/etc/profile.d/zz-fenced-path.sh,readonly',
                 '--env', 'SHELL=/bin/bash', '--env', 'LANG=C.UTF-8', '--env', 'LC_CTYPE=C.UTF-8',
                 '--env', 'TERM=xterm-256color', '--env', 'COLORTERM=truecolor',
                 '--network-alias', session_host, '--env', 'FENCED_SESSION_HOST=' + session_host]
@@ -919,7 +935,7 @@ class Environment:
                 # both cases (including bare Docker env names) before appending.
                 if variable.split('=', 1)[0].upper() in (
                     'NO_PROXY', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NODE_USE_ENV_PROXY',
-                    'HOME', 'SHELL', 'LANG', 'LC_CTYPE', 'TERM', 'COLORTERM', 'FENCED_SESSION_HOST',
+                    'HOME', 'PATH', 'SHELL', 'LANG', 'LC_CTYPE', 'TERM', 'COLORTERM', 'FENCED_SESSION_HOST',
                     'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR',
                 ):
                     continue
@@ -927,8 +943,8 @@ class Environment:
         for key in self.manifest['capabilities']:
             args += getattr(self.adapters[key], 'session_mounts', lambda: [])()
         args += guidance.mounts(directory)
-        script = command or 'export PATH="$HOME/.local/bin:$PATH"; if command -v tmux >/dev/null; then tmux new-session -A -s agent; fi; exec bash'
-        identity = r'''export PATH="$HOME/.local/bin:$PATH";
+        script = command or 'if command -v tmux >/dev/null; then tmux new-session -A -s agent; fi; exec bash'
+        identity = r'''
 if ! getent passwd "$(id -u)" >/dev/null && [ -r /usr/local/lib/libnss_wrapper.so ]; then
   identity_dir=$(mktemp -d /tmp/agent-identity.XXXXXX) || exit 1
   cp /etc/passwd "$identity_dir/passwd" || exit 1

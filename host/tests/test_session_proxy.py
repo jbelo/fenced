@@ -34,7 +34,7 @@ class SessionProxyTests(unittest.TestCase):
             stack.enter_context(patch.object(instance, 'observation', return_value=(
                 {'resources': resources}, [], {'state': 'running'})))
             protected = ['NO_PROXY', 'no_proxy', 'HTTP_PROXY', 'http_proxy',
-                         'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy', 'NODE_USE_ENV_PROXY', 'FENCED_SESSION_HOST']
+                         'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy', 'NODE_USE_ENV_PROXY', 'FENCED_SESSION_HOST', 'PATH']
             for adapter in instance.adapters.values():
                 stack.enter_context(patch.object(adapter, 'session_setup', return_value='', create=True))
                 stack.enter_context(patch.object(adapter, 'ready_once', side_effect=e.Conflict('stopped'), create=True))
@@ -62,5 +62,7 @@ class SessionProxyTests(unittest.TestCase):
         self.assertNotIn('ALL_PROXY', effective); self.assertNotIn('all_proxy', effective)
         self.assertEqual(effective['NODE_USE_ENV_PROXY'], '1')
         self.assertEqual(effective['KEEP_ME'], 'yes')
+        self.assertTrue(effective['PATH'].startswith('/home/agent/.local/bin:'))
+        self.assertNotIn('untrusted', effective['PATH'])
         self.assertIn('FDB_CLUSTER_FILE', effective)
         self.assertEqual(effective['BAO_ADDR'], 'http://openbao:8200')

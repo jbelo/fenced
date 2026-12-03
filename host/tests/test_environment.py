@@ -29,6 +29,7 @@ class FakeDocker:
     def runtime(self): return {'context': self.context, 'daemon_id': 'daemon'}
     def image(self, name): return 'sha256:' + ('b' if 'proxy' in name else 'a') * 64
     def run(self, *args):
+        if args[:2] == ('image', 'inspect'): return [{'Config': {'Env': ['PATH=/usr/local/bin:/usr/bin:/bin']}}]
         if args[0] == 'info': return {'OSType': 'linux', 'Architecture': platform.machine()}
         raise AssertionError(args)
     def scan(self):
