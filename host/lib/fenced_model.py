@@ -130,13 +130,17 @@ def catalog():
     result = {}
     for path in sorted(paths):
         item = read_data(path)
-        fields(item, ('id', 'modes', 'tools', 'data', 'versioned'), ('retain_internal_network', 'service', 'guidance'))
+        fields(item, ('id', 'modes', 'tools', 'data', 'versioned'), ('retain_internal_network', 'service', 'guidance', 'options', 'recreate_warning'))
         require(type(item.get('retain_internal_network', False)) is bool, 'invalid network retention descriptor')
+        if 'recreate_warning' in item: string(item['recreate_warning'])
         key = name(item['id'])
         require(key not in result, 'duplicate capability descriptor')
         require(set(strings(item['modes'])) <= {'managed', 'external'}, 'invalid capability modes')
         strings(item['tools'])
         require(type(item['data']) is bool and type(item['versioned']) is bool, 'invalid capability descriptor')
+        require(type(item.get('options', {})) is dict, 'capability options must be a mapping')
+        for option, kind in item.get('options', {}).items():
+            name(option); require(kind == 'boolean' and option not in ('mode', 'image', 'version', 'start'), 'invalid capability option')
         if 'service' in item:
             from fenced_managed_services import validate_descriptor
             validate_descriptor(item)
@@ -246,7 +250,11 @@ def normalize(value, filename, writable=(), descriptors=None, snapshot=False):
         keys = ['mode', 'image' if config['mode'] == 'managed' else 'endpoint']
         if desc['versioned']:
             keys.append('version')
-        fields(config, keys, ('start',) if config['mode'] == 'managed' else ())
+        fields(config, keys, tuple(desc.get('options', {})) + (('start',) if config['mode'] == 'managed' else ()))
+        for option in desc.get('options', {}):
+            if option in config:
+                require(type(config[option]) is bool, option + ' must be boolean')
+                if not config[option]: del config[option]
         if 'start' in config:
             require(config['start'] in ('with-environment', 'on-demand'), 'start must be with-environment or on-demand')
             if config['start'] == 'with-environment': del config['start']
@@ -366,7 +374,11 @@ def changes(before, after):
     removed = sorted(set(before['capabilities']) - set(after['capabilities']))
     for key in removed:
         result.append({'field': 'capabilities.' + key, 'class': 'remove-service-retain-data'})
+    descriptors = catalog()
     for key in set(before['capabilities']) & set(after['capabilities']):
+        notice = descriptors.get(key, {}).get('recreate_warning')
+        if notice and before['capabilities'][key] != after['capabilities'][key]:
+            result.append({'field': 'capabilities.' + key, 'class': 'in-place', 'notice': notice})
         if before['capabilities'][key]['mode'] != after['capabilities'][key]['mode']:
             result.append({'field': 'capabilities.' + key + '.mode', 'class': 'new-environment-required'})
     return result

@@ -74,7 +74,7 @@ class GatewayTests(unittest.TestCase):
         self.assertNotIn('--credentials',ensure[-1])
         session=self.execute('session',command='sleep 40')
         container=next(c for c in self.docker.calls if c[:2]==('container','create') and session['name'] in c)
-        self.assertIn('NO_PROXY=localhost,127.0.0.1,agent-gateway',container)
+        self.assertIn('NO_PROXY=localhost,127.0.0.1,session-'+session['session_id'].replace('-','')+',agent-gateway',container)
         before=len(self.calls)
         with self.assertRaises(e.Conflict):self.execute('stop')
         self.assertEqual(before,len(self.calls))

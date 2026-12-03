@@ -34,7 +34,7 @@ class SessionProxyTests(unittest.TestCase):
             stack.enter_context(patch.object(instance, 'observation', return_value=(
                 {'resources': resources}, [], {'state': 'running'})))
             protected = ['NO_PROXY', 'no_proxy', 'HTTP_PROXY', 'http_proxy',
-                         'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy', 'NODE_USE_ENV_PROXY']
+                         'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy', 'NODE_USE_ENV_PROXY', 'FENCED_SESSION_HOST']
             for adapter in instance.adapters.values():
                 stack.enter_context(patch.object(adapter, 'session_setup', return_value='', create=True))
                 stack.enter_context(patch.object(adapter, 'ready_once', side_effect=e.Conflict('stopped'), create=True))
@@ -51,7 +51,7 @@ class SessionProxyTests(unittest.TestCase):
         entries = [args[i+1] for i, arg in enumerate(args) if arg == '--env']
         pairs = [value.split('=', 1) for value in entries]
         effective = dict(pairs)  # Docker's last value wins: assert the actual effective values.
-        expected = ['localhost', '127.0.0.1', 'agent-gateway', 'foundationdb',
+        expected = ['localhost', '127.0.0.1', effective['FENCED_SESSION_HOST'], 'agent-gateway', 'foundationdb',
                     'openbao', 'redpanda', 'cassandra', 'xks-proxy.test']
         for key in ('NO_PROXY', 'no_proxy'):
             self.assertEqual(effective[key].split(','), expected)

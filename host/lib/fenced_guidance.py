@@ -234,6 +234,7 @@ def assemble(manifest, writes=None):
              'Egress: '+manifest['egress']['mode']+'. Allowed HTTP(S) hosts: '+(', '.join(manifest['egress'].get('allow', [])) or 'none')+'.',
              'Declared TCP forwards: '+(', '.join(x['host']+':'+str(x['port']) for x in manifest['egress'].get('tcp', [])) or 'none')+'.',
              'Internal enabled service aliases bypass the proxy. Endpoint declarations are not readiness evidence.',
+             'FENCED_SESSION_HOST is this session’s internal DNS callback name. Bind listeners to the container interface; all same-network members can reach them. No host port is published.',
              'For on-demand services ask the host operator to start the service; agents cannot provision/start host resources.', '']
     if manifest.get('feedback') == 'outbox':
         lines += ['Feedback: /outbox is writable for this session only. Use fenced-outbox (.tmp then rename); it supersedes legacy backlog-ticket inbox/_TODO advice.', '']

@@ -84,6 +84,7 @@ def summary(result):
     state_name = plan['state'] if plan else 'unavailable'
     change_text = '; '.join(c['field'] + ' (' + c['class'] + ')' for c in changes)
     actions = list(result.get('conflicts', []))
+    actions.extend(c['notice'] for c in changes if c.get('notice'))
     if plan and plan['requires_new_environment']:
         actions.append('create a new environment; identity-breaking edits cannot be reconciled')
     elif plan and any(c['class'] not in ('new-sessions-only',) for c in changes):

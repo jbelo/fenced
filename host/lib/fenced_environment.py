@@ -574,7 +574,9 @@ class Environment:
         expected = {(r['kind'], r['name']) for r in m.desired(self.name, self.manifest)}
         require(expected <= {(r['kind'], r['name']) for r in observed['resources']}, 'environment incomplete or retained; run create/recovery first')
         self.check_config()
-        for key in self.manifest['capabilities']: self.adapters[key].attach()
+        for key in self.manifest['capabilities']:
+            self.adapters[key].attach()
+            if not self.on_demand(key): getattr(self.adapters[key], 'validate_start', lambda: None)()
         # Initialize only empty newly created private volumes; never recursively chown data.
         tokens = [(path, self.record['environment_id'] if self.manifest['storage'][role] == 'private'
                    else self.pools[self.manifest['storage'][role][7:]]['pool_id'])
@@ -809,6 +811,7 @@ class Environment:
                 if r['status'] == 'running': self.docker.call('container', 'stop', '--time', '10', r['id'])
                 return {'name': self.name, 'service': key, 'status': 'stopped'}
             self.adapters[key].attach()
+            getattr(self.adapters[key], 'validate_start', lambda: None)()
             if r['status'] != 'running': self.docker.call('container', 'start', r['id'])
             try: self.adapters[key].ready()
             except (Conflict, m.Error) as exc:
@@ -823,6 +826,17 @@ class Environment:
                 except (Conflict, observer.InspectionError, m.Error): status = 'unhealthy'
             result.append({'service': k, 'status': status, 'start': 'on-demand' if self.on_demand(k) else 'with-environment'})
         return {'name': self.name, 'services': result}
+
+    def session_host(self, uid):
+        alias = 'session-' + uuid.UUID(uid).hex
+        network = self.resource('internal')['name']
+        ids = [r['docker_id'] for r in self.docker.scan() if r['kind'] == 'container']
+        for raw in self.docker.inspect('container', ids) if ids else []:
+            endpoint = raw['NetworkSettings']['Networks'].get(network)
+            if endpoint is not None:
+                require(alias not in (endpoint.get('Aliases') or []) and
+                        alias != raw['Name'].lstrip('/'), 'session network alias collision')
+        return alias
 
     def session(self, story=None, command=None, required_services=()):
         require(self.record is not None, 'environment absent; run create first')
@@ -871,6 +885,7 @@ class Environment:
         guidance.cleanup(self, self.record['environment_id'])
         guidance.check_targets(self)
         uid = str(uuid.uuid4()); name = m.resource_name(self.name, 'session', uid)
+        session_host = self.session_host(uid)
         directory = guidance.bundle(self, uid, prepared)
         args = ['container', 'create', '--name', name, *self.labels('session', session=uid),
                 '--interactive', '--tty', '--user', f'{os.getuid()}:{os.getgid()}', '--read-only', '--cap-drop', 'ALL',
@@ -878,7 +893,8 @@ class Environment:
                 '--network', self.resource('internal')['name'], '--mount', f'type=bind,src={root},dst=/workspace,readonly',
                 '--workdir', '/workspace/' + str(selected.relative_to(root)), '--env', 'HOME=/home/agent',
                 '--env', 'SHELL=/bin/bash', '--env', 'LANG=C.UTF-8', '--env', 'LC_CTYPE=C.UTF-8',
-                '--env', 'TERM=xterm-256color', '--env', 'COLORTERM=truecolor']
+                '--env', 'TERM=xterm-256color', '--env', 'COLORTERM=truecolor',
+                '--network-alias', session_host, '--env', 'FENCED_SESSION_HOST=' + session_host]
         if self.manifest.get('feedback') == 'outbox':
             from fenced_feedback import session_outbox
             outbox = session_outbox(self, uid, str(selected.relative_to(root)) if story else None)
@@ -895,7 +911,7 @@ class Environment:
                 args += ['--env', key + '=http://fenced-proxy:3128']
             aliases = [alias for key in self.manifest['capabilities']
                        for alias in self.adapters[key].internal_aliases()]
-            bypass = ','.join(dict.fromkeys(['localhost', '127.0.0.1', *aliases]))
+            bypass = ','.join(dict.fromkeys(['localhost', '127.0.0.1', session_host, *aliases]))
             args += ['--env', 'NO_PROXY=' + bypass, '--env', 'no_proxy=' + bypass, '--env', 'NODE_USE_ENV_PROXY=1']
         for key in self.manifest['capabilities']:
             for variable in self.adapters[key].session_environment():
@@ -903,11 +919,13 @@ class Environment:
                 # both cases (including bare Docker env names) before appending.
                 if variable.split('=', 1)[0].upper() in (
                     'NO_PROXY', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NODE_USE_ENV_PROXY',
-                    'HOME', 'SHELL', 'LANG', 'LC_CTYPE', 'TERM', 'COLORTERM',
+                    'HOME', 'SHELL', 'LANG', 'LC_CTYPE', 'TERM', 'COLORTERM', 'FENCED_SESSION_HOST',
                     'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR',
                 ):
                     continue
                 args += ['--env', variable]
+        for key in self.manifest['capabilities']:
+            args += getattr(self.adapters[key], 'session_mounts', lambda: [])()
         args += guidance.mounts(directory)
         script = command or 'export PATH="$HOME/.local/bin:$PATH"; if command -v tmux >/dev/null; then tmux new-session -A -s agent; fi; exec bash'
         identity = r'''export PATH="$HOME/.local/bin:$PATH";

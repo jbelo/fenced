@@ -232,3 +232,18 @@ automatically; tooling-only extras require `guidance.extras`. The session's
 `/context/fenced/AGENTS.md` lists exactly what was selected. Legacy home copies are
 shadowed read-only, not rewritten. Session variables take precedence over legacy
 endpoint examples. These documents do not prove a service is currently available.
+
+## Manifest TLS mode
+
+Declare `openbao: {mode: managed, tls: true}`. HTTP remains the default; mode changes
+require stopping services/sessions and recreate the disposable OpenBao container.
+TLS uses https://openbao:8443, per-environment CA (10 years), server certificate
+(730 days), random dev token and KV v2 at secret/. Protected host state keeps keys;
+only read-only CA/token files under /run/fenced/openbao reach sessions through
+BAO_CACERT/BAO_TOKEN_FILE. No token values in Docker config or generated guidance.
+`create` renews a leaf with fewer than 30 days left, keeping CA/token and restarting
+only OpenBao if running; environment and sessions continue. Interrupted renewal is
+retried with create. Start refuses expired certificates. Expired CA requires explicit
+fixture recreation, never silent trust replacement. Retained delete keeps material;
+purge removes it. Renewal/restart loses OpenBao's in-memory test data/auth setup.
+Callbacks use the generic FENCED_SESSION_HOST alias, no host port or bridge.
