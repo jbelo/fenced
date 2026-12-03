@@ -13,10 +13,18 @@ import fenced_state as state
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--hub-config', type=Path)
-    p.add_argument('--status', action='store_true')
+    modes = p.add_mutually_exclusive_group()
+    modes.add_argument('--status', action='store_true')
+    modes.add_argument('--export', action='store_true')
     args = p.parse_args(argv)
+    if args.export and args.hub_config: p.error('--export does not use a hub config')
     try:
-        value = feedback.config(args.hub_config)
+        if args.export:
+            from fenced_feedback_transport import export
+            return export(sys.stdin.buffer, sys.stdout.buffer)
+        try: value = feedback.config(args.hub_config)
+        except (feedback.Conflict, model.Error):
+            print('Invalid feedback hub configuration', file=sys.stderr); return 2
         result = feedback.status(value) if args.status else feedback.collect(value)
         print(json.dumps(result, indent=2))
         return 0 if args.status else result['code']

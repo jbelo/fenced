@@ -501,7 +501,19 @@ def collect(value):
             result['sources'].append({'name': 'local', 'error': 'busy'}); result['code'] = 4
         except (OSError, Conflict, m.Error, state.Changed):
             result['sources'].append({'name': 'local', 'error': 'recovery-required'}); result['code'] = 3
-        if value['remotes']: raise Conflict('remote transport not implemented yet')
-        if result['code'] == 0: result['succeeded_at'] = now()
+        from fenced_feedback_transport import pull
+        for remote in value['remotes']:
+            try:
+                outcome = pull(hub, remote)
+                result['sources'].append(outcome)
+                if outcome['errors']: result['code'] = 3
+            except (Conflict, m.Error, state.Changed):
+                result['sources'].append({'name':remote['name'], 'error':'protocol-conflict'})
+                result['code'] = 3
+            except (OSError, ValueError):
+                result['sources'].append({'name':remote['name'], 'error':'transport-failed'})
+                if result['code'] == 0: result['code'] = 1
+        previous = read(hub.directory / 'status.json') or {}
+        result['succeeded_at'] = now() if result['code'] == 0 else previous.get('succeeded_at')
         atomic(hub.directory / 'status.json', result)
         return result
