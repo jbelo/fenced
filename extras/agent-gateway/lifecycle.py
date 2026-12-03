@@ -218,5 +218,6 @@ class Adapter:
                            "; test \"$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 5 " + ENDPOINT +
                            "/readyz)\" = 200", network=self.env.resource('internal')['name'])
 
-    def session_environment(self):
-        return ['NO_PROXY=localhost,127.0.0.1,agent-gateway', 'no_proxy=localhost,127.0.0.1,agent-gateway']
+    def internal_aliases(self): return ['agent-gateway']
+
+    def session_environment(self): return []

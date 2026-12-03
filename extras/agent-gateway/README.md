@@ -414,3 +414,7 @@ is not lost. Provider retirement remains a separate explicit operator workflow.
 Retained `create`/`start` reuse the same binding and helpers. A fresh create after
 purge gets a new environment UUID and enrollment; old provider resources still
 require separate explicit retirement.
+
+Manifest sessions receive proxy variables from Fenced core. The bypass list includes
+all enabled internal service aliases, including gateway and on-demand services; the
+gateway adapter does not replace it.

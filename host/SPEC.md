@@ -1308,3 +1308,11 @@ and `host-shell`, `exec`, `doctor`, `install`, `model`, `pool`, `service` remain
 CLI entry points also refuse. Internal legacy helpers and Makefile launchers remain
 for the separate Makefile retirement task; no existing profile is read or converted
 by the retired public commands.
+
+### Session proxy variable ownership
+
+Core owns session HTTP_PROXY/HTTPS_PROXY and NO_PROXY (both cases). With proxy
+egress, bypass is the deduplicated union of localhost, 127.0.0.1 and every enabled
+capability internal alias, including on-demand services. Adapters expose
+internal_aliases(); core filters proxy variables from session_environment(), including
+ALL_PROXY and NODE_USE_ENV_PROXY, so later adapter arguments cannot override policy.

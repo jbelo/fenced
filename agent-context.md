@@ -120,7 +120,8 @@ outside the agent. Readiness does not establish provider authentication.
 For manifest environments, `http://agent-gateway:8080` is environment-local. The
 operator supplies the instance and endpoint configuration; a default address does
 not imply availability. Gateway DNS and `/readyz` must succeed directly (the host
-supplies `NO_PROXY`/`no_proxy` for `agent-gateway`). Report unavailable services or
+supplies `NO_PROXY`/`no_proxy` for every enabled internal service alias, including
+on-demand services and `agent-gateway`). Report unavailable services or
 missing client configuration to the developer; do not repair networking or obtain
 provider credentials.
 

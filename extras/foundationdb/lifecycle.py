@@ -164,6 +164,8 @@ exec fdbserver -p {v['address']}:4500 -l 0.0.0.0:4500 -C {DATA}/fdb.cluster -d {
 
         self.tools_verified = True
 
+    def internal_aliases(self): return ['foundationdb']
+
     def session_environment(self): return ['FDB_CLUSTER_FILE=' + CLIENT]
     def session_setup(self): return 'umask 077; printf \'%s\\n\' ' + shlex.quote(self.connection()) + ' > ' + CLIENT + ' || exit 1; export FDB_CLUSTER_FILE=' + CLIENT + '; '
 

@@ -851,11 +851,17 @@ class Environment:
         if self.manifest['egress']['mode'] == 'proxy':
             for key in ('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy'):
                 args += ['--env', key + '=http://fenced-proxy:3128']
-            aliases = [self.adapters[k].d['alias'] for k in self.manifest['capabilities'] if hasattr(self.adapters[k], 'd')]
-            bypass = ','.join(['localhost', '127.0.0.1', *aliases])
+            aliases = [alias for key in self.manifest['capabilities']
+                       for alias in self.adapters[key].internal_aliases()]
+            bypass = ','.join(dict.fromkeys(['localhost', '127.0.0.1', *aliases]))
             args += ['--env', 'NO_PROXY=' + bypass, '--env', 'no_proxy=' + bypass, '--env', 'NODE_USE_ENV_PROXY=1']
         for key in self.manifest['capabilities']:
-            for variable in self.adapters[key].session_environment(): args += ['--env', variable]
+            for variable in self.adapters[key].session_environment():
+                # Proxy policy belongs to core, never to capability adapters. Filter
+                # both cases (including bare Docker env names) before appending.
+                if variable.split('=', 1)[0].upper() in ('NO_PROXY', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NODE_USE_ENV_PROXY'):
+                    continue
+                args += ['--env', variable]
         script = command or 'export PATH="$HOME/.local/bin:$PATH"; if command -v tmux >/dev/null; then tmux new-session -A -s agent; fi; exec bash'
         identity = r'''export PATH="$HOME/.local/bin:$PATH";
 if ! getent passwd "$(id -u)" >/dev/null && [ -r /usr/local/lib/libnss_wrapper.so ]; then

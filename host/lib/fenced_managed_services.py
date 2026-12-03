@@ -98,6 +98,8 @@ class Adapter:
     def detach(self): pass
     def ensure(self, credentials=None): pass
     def retire(self): pass
+    def internal_aliases(self): return [self.d['alias']]
+
     def session_environment(self): return [k + '=' + self.expand(v) for k,v in self.d['session']['environment'].items()]
     def tmpfs(self):
         return {x['path']: f'rw,mode={x["mode"]},size={x["size_mb"]}m' for x in self.d['tmpfs']}
