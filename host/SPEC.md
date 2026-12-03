@@ -1755,11 +1755,9 @@ All sessions share the private home. The owner updates Pi inside a session when 
 no host upgrade command is provided. No automatic upgrade occurs on start, shell,
 repeated create or pin changes.
 
-## OpenBao test TLS and session callback names — proposed, owner review
+## OpenBao test TLS and session callback names — accepted 2026-12-03
 
-This proposal adds generic facilities; KMS conventions belong only in the selected
-`kms` guidance extra. No implementation or existing-environment change is authorized
-by this section until owner review.
+These generic facilities keep KMS conventions only in the selected `kms` guidance extra.
 
 ### OpenBao TLS mode
 
@@ -1789,13 +1787,13 @@ process. No TLS-mode token value in session Docker env, no keys or home writes.
 Service readiness verifies TLS and KV v2 without printing credentials. On-demand
 readiness/admission semantics remain unchanged.
 
-Recommend 10-year CA / 30-day server certificate. A stopped `create` may renew an
-expired or soon-expiring server certificate (within seven days) with the same CA
-and token; require no active sessions, report renewal, and recreate the stopped
-service as necessary. Start refuses expired material and directs the operator to
-stop/reconcile. No automatic CA/token rotation; expired CA requires explicit fixture
-recreation. Retained delete preserves material; purge removes it. No session restart
-or certificate change behind a running consumer.
+Use a 10-year CA and approximately two-year (730-day) server certificate. Explicit
+`create` renews an expired or soon-expiring leaf (within 30 days), keeping the CA and
+token and restarting only OpenBao if running. Environment and sessions need not stop;
+they continue trusting the same CA. Renewal is retryable and does not change mounts
+or container identity. Start refuses expired material clearly and directs the operator
+to create. No automatic CA/token rotation; expired CA requires explicit fixture
+recreation. Retained delete preserves material; purge removes it.
 
 ### Generic session callback address
 
@@ -1819,8 +1817,10 @@ different sessions is valid; two listeners in one session must choose different 
 Only `guidance.extras: [kms]` adds the KMS test recipe in its fragment and `kms-run`
 skill. Generic core/plugins do not export `OPENBAO_*`, `FDB_USE_EXTERNAL` or
 `XKS_PROXY_*`. The recipe validates all four declared external prerequisites and
-sets command-scoped variables; missing values fail before tests, not fall back to
-Docker. It reads the disposable token only at execution with tracing disabled.
+ships a small `kms-test-env` helper as a `kms-run` skill resource. The helper checks
+all four prerequisites and sets command-scoped variables, including SSL_CERT_FILE
+for XKS; missing prerequisites fail before tests, not fall back to Docker. It reads
+the disposable token only inside the command with tracing disabled.
 Generic OpenBao guidance describes TLS/file use without KMS conventions.
 
 Acceptance: copy the read-only KMS reference into scratch; from a `smoketest*` session
