@@ -1754,3 +1754,78 @@ without setup metadata gain no automatic setup authority. Purge removes setup me
 All sessions share the private home. The owner updates Pi inside a session when desired;
 no host upgrade command is provided. No automatic upgrade occurs on start, shell,
 repeated create or pin changes.
+
+## OpenBao test TLS and session callback names — proposed, owner review
+
+This proposal adds generic facilities; KMS conventions belong only in the selected
+`kms` guidance extra. No implementation or existing-environment change is authorized
+by this section until owner review.
+
+### OpenBao TLS mode
+
+Recommend `capabilities.openbao: {mode: managed, tls: true}` (existing image/version
+and start-policy fields still apply). Omitted/false keeps the current HTTP dev mode
+and compatibility. One plugin and one internal alias, `openbao`; TLS selects
+`https://openbao:8443` with no parallel HTTP listener. Changing TLS mode requires a
+stopped environment with no active sessions and recreates the disposable OpenBao
+container; plan must report loss of its in-memory data. No implicit conversion.
+Use a descriptor-declared, validated boolean option rather than generic templates
+or a core OpenBao special case; packaged lifecycle code owns TLS configuration.
+
+Create generates a unique environment CA, server certificate (DNS SAN `openbao`),
+and random test-only dev root token under protected host state. Bind identity to the
+environment UUID; validate chain, SAN, expiry and record before use. Journal/retry
+must reuse completed material, never silently replace partial or mismatched state.
+Keep CA key, server key and token out of Docker arguments/environment metadata,
+generated guidance, plan output and collected logs. Mount only required files into
+the service; capture token-bearing dev startup output privately. This is in-memory
+test OpenBao with `secret/` KV v2, not a persistent production secret store.
+
+Sessions receive only read-only files `/run/fenced/openbao/ca.crt` (0644) and
+`/run/fenced/openbao/token` (0600, session UID), with `BAO_ADDR`, `BAO_CACERT` and
+`BAO_TOKEN_FILE` pointing to them. `BAO_TOKEN_FILE` is a Fenced path convention, not a
+promise that the bao CLI consumes it; clients explicitly read it into their own
+process. No TLS-mode token value in session Docker env, no keys or home writes.
+Service readiness verifies TLS and KV v2 without printing credentials. On-demand
+readiness/admission semantics remain unchanged.
+
+Recommend 10-year CA / 30-day server certificate. A stopped `create` may renew an
+expired or soon-expiring server certificate (within seven days) with the same CA
+and token; require no active sessions, report renewal, and recreate the stopped
+service as necessary. Start refuses expired material and directs the operator to
+stop/reconcile. No automatic CA/token rotation; expired CA requires explicit fixture
+recreation. Retained delete preserves material; purge removes it. No session restart
+or certificate change behind a running consumer.
+
+### Generic session callback address
+
+Each manifest session gets internal DNS alias `session-<session UUID without hyphens>`
+and core-owned `FENCED_SESSION_HOST`. Reserve/check aliases against the complete
+internal-network endpoint inventory under the environment lock; collisions or failed
+inspection refuse admission. Adapters cannot override the variable. Add the exact
+alias to core-owned `NO_PROXY`/`no_proxy` once. No user alias, published port, host
+bridge or new network is introduced. Session container removal releases the alias;
+repeat removal tolerates that exact container already being absent.
+
+Any member of that environment's internal network can reach a listener bound to
+its session interface, including other sessions and attached gateway/proxy members.
+This is not per-service firewall isolation. No new route is provided to other
+environments or the host; Docker/host administrators retain their existing access.
+The application owns its listener port, authorization and lifetime. Same port in
+different sessions is valid; two listeners in one session must choose different ports.
+
+### KMS guidance boundary and acceptance
+
+Only `guidance.extras: [kms]` adds the KMS test recipe in its fragment and `kms-run`
+skill. Generic core/plugins do not export `OPENBAO_*`, `FDB_USE_EXTERNAL` or
+`XKS_PROXY_*`. The recipe validates all four declared external prerequisites and
+sets command-scoped variables; missing values fail before tests, not fall back to
+Docker. It reads the disposable token only at execution with tracing disabled.
+Generic OpenBao guidance describes TLS/file use without KMS conventions.
+
+Acceptance: copy the read-only KMS reference into scratch; from a `smoketest*` session
+run `go test ./test/...` with managed TLS OpenBao, FoundationDB, Redpanda and XKS all
+external to the test process, no Docker socket. Verify callback reachability, trusted
+TLS, wrong-CA rejection, concurrent session-name uniqueness, absence of exposed keys
+or Docker-env tokens, mode-change/retry/retention behavior and complete cleanup.
+No owner home/environment, legacy stack, installation, merge or push is involved.
