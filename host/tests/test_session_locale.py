@@ -21,7 +21,8 @@ class SessionLocaleTests(unittest.TestCase):
     def check_locale(self, proxy):
         if proxy: self.proxy()
         self.execute('create'); self.execute('start')
-        expected = {'SHELL': '/bin/bash', 'LANG': 'C.UTF-8', 'LC_CTYPE': 'C.UTF-8'}
+        expected = {'SHELL': '/bin/bash', 'LANG': 'C.UTF-8', 'LC_CTYPE': 'C.UTF-8',
+                    'TERM': 'xterm-256color', 'COLORTERM': 'truecolor'}
         instance = self.instance()
         adapter = instance.adapters['openbao']
         additions = [key + '=wrong' for key in expected] + list(expected) + ['EXTRA_VALUE=preserved']
