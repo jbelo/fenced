@@ -840,7 +840,8 @@ class Environment:
                 '--interactive', '--tty', '--user', f'{os.getuid()}:{os.getgid()}', '--read-only', '--cap-drop', 'ALL',
                 '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:rw,mode=1777', '--tmpfs', '/run:rw',
                 '--network', self.resource('internal')['name'], '--mount', f'type=bind,src={root},dst=/workspace,readonly',
-                '--workdir', '/workspace/' + str(selected.relative_to(root)), '--env', 'HOME=/home/agent']
+                '--workdir', '/workspace/' + str(selected.relative_to(root)), '--env', 'HOME=/home/agent',
+                '--env', 'SHELL=/bin/bash', '--env', 'LANG=C.UTF-8', '--env', 'LC_CTYPE=C.UTF-8']
         for folder in self.manifest.get('context', []):
             args += ['--mount', f'type=bind,src={folder["source"]},dst=/context/{folder["name"]},readonly,bind-recursive=disabled']
         for path in writes:
@@ -857,9 +858,10 @@ class Environment:
             args += ['--env', 'NO_PROXY=' + bypass, '--env', 'no_proxy=' + bypass, '--env', 'NODE_USE_ENV_PROXY=1']
         for key in self.manifest['capabilities']:
             for variable in self.adapters[key].session_environment():
-                # Proxy policy belongs to core, never to capability adapters. Filter
+                # Proxy and session locale policy belong to core, never to adapters. Filter
                 # both cases (including bare Docker env names) before appending.
-                if variable.split('=', 1)[0].upper() in ('NO_PROXY', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NODE_USE_ENV_PROXY'):
+                if variable.split('=', 1)[0].upper() in ('NO_PROXY', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY',
+                                                           'NODE_USE_ENV_PROXY', 'SHELL', 'LANG', 'LC_CTYPE'):
                     continue
                 args += ['--env', variable]
         script = command or 'export PATH="$HOME/.local/bin:$PATH"; if command -v tmux >/dev/null; then tmux new-session -A -s agent; fi; exec bash'

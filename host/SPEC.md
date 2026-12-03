@@ -1316,3 +1316,12 @@ egress, bypass is the deduplicated union of localhost, 127.0.0.1 and every enabl
 capability internal alias, including on-demand services. Adapters expose
 internal_aliases(); core filters proxy variables from session_environment(), including
 ALL_PROXY and NODE_USE_ENV_PROXY, so later adapter arguments cannot override policy.
+
+### Session shell and locale
+
+Every manifest session, with proxy or no egress, receives `SHELL=/bin/bash`,
+`LANG=C.UTF-8` and `LC_CTYPE=C.UTF-8`. These core-owned defaults provide UTF-8
+character handling for tmux and terminal applications. Core filters adapter
+`session_environment()` entries for these names, including bare names, so later
+Docker `--env` arguments cannot replace them. This applies to newly created sessions;
+existing sessions are unchanged. No additional terminal variables are imposed.
