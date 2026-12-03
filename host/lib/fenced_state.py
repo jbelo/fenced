@@ -171,7 +171,9 @@ def load(directory, filename, manifest, writable):
         model.string(runtime['daemon_id'])
         model.require(type(runtime['started']) is bool, 'started must be boolean')
     if operation is not None:
-        _version(operation, ('environment_id', 'operation_id', 'verb', 'target_digest', 'target_manifest', 'phase', 'steps'), ('source_manifest', 'retirement_record'))
+        _version(operation, ('environment_id', 'operation_id', 'verb', 'target_digest', 'target_manifest', 'phase', 'steps'), ('source_manifest', 'retirement_record', 'home_setup'))
+        if 'home_setup' in operation:
+            model.require(operation['verb']=='create' and operation['home_setup'] in ('fresh','import'), 'invalid home setup intent')
         model.identifier(operation['environment_id'])
         model.identifier(operation['operation_id'])
         model.require(operation['verb'] in ('create', 'delete', 'purge') and

@@ -67,6 +67,9 @@ def run(env, source):
     require({(r['kind'],r['name']) for r in m.desired(env.name,env.manifest)} <= {(r['kind'],r['name']) for r in observed['resources']},'environment incomplete; run create first')
     env.check_config()
     target=env.resource('agenthome');require(source!=target['name'],'source and target home must differ')
+    import fenced_home_setup
+    setup=fenced_home_setup.receipt(env)
+    require(not setup or setup['mode']=='import', 'home was prepared; import requires an empty target created with --for-import')
     value=journal(env.directory,env.roots,env.record)
     if value:
         require(value['source']==source,'home already imported or import pending from a different source')

@@ -30,7 +30,7 @@ class HomeImportTests(fixtures.EnvironmentTests):
         self.docker.call('volume','create','--label','fixture=smoketest','--label','io.fenced.role=import-source','smoketest-source')
         return self.docker.objects['volume','smoketest-source']
     def test_import_idempotence_and_source_unchanged(self):
-        self.execute('create');source=copy.deepcopy(self.source());scripts=[]
+        self.execute('create',for_import=True);source=copy.deepcopy(self.source());scripts=[]
         with patch.object(home,'helper',side_effect=lambda *a,**kw:scripts.append((a,kw))):
             self.assertTrue(self.execute('import_home',source='smoketest-source')['imported'])
             self.assertFalse(self.execute('import_home',source='smoketest-source')['imported'])
@@ -40,7 +40,7 @@ class HomeImportTests(fixtures.EnvironmentTests):
         self.assertIn('--no-same-owner',scripts[1][0][1])
         with self.assertRaises(e.Conflict):self.execute('import_home',source='different-source')
     def test_interrupted_import_blocks_start_and_resumes(self):
-        self.execute('create');self.source()
+        self.execute('create',for_import=True);self.source()
         calls=[]
         def fail_publish(*args,**kw):
             calls.append(args)
@@ -53,7 +53,7 @@ class HomeImportTests(fixtures.EnvironmentTests):
             self.assertEqual(helper.call_count,1) # publishing only; never recopy source
         self.assertEqual(json.loads((self.instance().directory/home.FILE).read_text())['phase'],'complete')
     def test_nonempty_target_refused_before_journal_and_source_change_refused(self):
-        self.execute('create');self.source()
+        self.execute('create',for_import=True);self.source()
         with patch.object(home,'helper',side_effect=e.Conflict('nonempty')):
             with self.assertRaises(e.Conflict):self.execute('import_home',source='smoketest-source')
         self.assertFalse((self.instance().directory/home.FILE).exists())
@@ -64,14 +64,14 @@ class HomeImportTests(fixtures.EnvironmentTests):
             with self.assertRaisesRegex(e.Conflict,'identity changed'):self.execute('import_home',source='smoketest-source')
             helper.assert_not_called()
     def test_source_mount_is_readonly_no_copy_network_none(self):
-        self.execute('create');self.source();instance=self.instance()
+        self.execute('create',for_import=True);self.source();instance=self.instance()
         with instance.locked():
             instance.preflight();home.helper(instance,'true','smoketest-source')
         args=next(c for c in reversed(self.docker.calls) if c[:2]==('container','create'))
         self.assertIn('type=volume,src=smoketest-source,dst=/source,readonly,volume-nocopy',args)
         self.assertEqual(args[args.index('--network')+1],'none')
     def test_import_rejects_started_environment(self):
-        self.execute('create');self.execute('start');self.source()
+        self.execute('create',for_import=True);self.source();self.execute('import_home',source='smoketest-source');self.execute('start')
         with self.assertRaisesRegex(e.Conflict,'stopped environment'):self.execute('import_home',source='smoketest-source')
 
 for name in list(fixtures.EnvironmentTests.__dict__):

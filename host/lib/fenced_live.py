@@ -61,6 +61,12 @@ def plan(filename, writable=(), pool_directory=None, session=None, docker=None):
         home_import = fenced_home_import.journal(directory, roots, snapshot['record'])
         if home_import and home_import['phase'] != 'complete':
             conflicts.append('pending home import; resume import-home before start')
+        import fenced_home_setup
+        setup=fenced_home_setup.load(directory,roots,snapshot['record'])
+        if setup and setup['mode']=='import' and not (home_import and home_import['phase']=='complete'):
+            conflicts.append('home reserved for import; run import-home before start/shell')
+        if setup and setup['mode']=='fresh' and setup['phase']!='complete':
+            conflicts.append('home preparation incomplete; retry create')
         if snapshot['operation']:
             conflicts.append('pending ' + snapshot['operation']['verb'] + ' operation; recovery required')
         result = {'version': 1, 'name': filename.stem, 'runtime': runtime, 'complete': True,

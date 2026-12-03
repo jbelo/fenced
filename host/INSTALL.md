@@ -128,7 +128,7 @@ work and stop all writers to the source before copying; leave it quiescent throu
 The target must have been created but never started or otherwise populated:
 
 ```sh
-fenced create --env project
+fenced create --env project --for-import
 fenced import-home --env project --source-volume SOURCE_VOLUME
 fenced start --env project
 fenced shell --env project
@@ -136,8 +136,9 @@ fenced shell --env project
 
 The named source is mounted read-only and unchanged. The new private home receives
 its content and session-user ownership, not its old executor UUID. Imports never
-merge into a nonempty home. Import before the first start: start initializes home
-metadata and makes it nonempty. A completed same-source retry while stopped is a
+merge into a nonempty home. Declare --for-import at create time to skip Pi/tmux preparation and keep the target
+empty; start/shell refuses until import completes. Ordinary create prepares the home
+and is therefore not an import target. A completed same-source retry while stopped is a
 no-op. A different source is refused.
 
 Copy failures leave a protected journal and keep admission closed. After a process
@@ -155,7 +156,7 @@ of initial migration. This operation imports only the home, not database volumes
 
 `configure`, `meta`, `story`, `launch`, `template`, `upgrade-agent`, `refresh-service`
 and `--profile`/`--state-dir` now return guidance without reading or converting profiles.
-Use `init` → `create` → optional `import-home` → `start` → `shell --env NAME`.
+Use `init` → `create` (with `--for-import` if importing) → optional `import-home` → `start` → `shell --env NAME`.
 Use `shell --env NAME --story PATH` for a story and `host-shell` for host tools.
 Image/service edits use the manifest, followed by stop and create reconciliation.
 `exec`, `doctor` and `install` remain available. Existing Makefile launchers are
@@ -282,3 +283,26 @@ the timer config require remove then install; unmanaged/modified files are refus
 Removal unloads this exact managed label and removes its plist/receipt; it preserves
 logs, drafts and tickets. Status reports recorded timer state without invoking
 launchctl, so external manual launchctl changes may make that cached state stale.
+
+## Fresh homes and explicit Pi upgrades
+
+Ordinary `create` prepares a newly allocated private home using the pinned default in
+`scripts/pi-version` and the existing tmux-config installer. Host-owned preparation
+containers download Pi; agent-session egress is unchanged. Existing, retained and
+imported homes are never refreshed automatically, even after a pin bump. The pin is
+only a fresh-home starting point; Pi may subsequently update itself in its writable home.
+
+For an explicit upgrade, save work and stop all consumers of the private home:
+
+```sh
+fenced stop --env project
+fenced upgrade-pi --env project                  # shared default pin
+fenced upgrade-pi --env project --version 1.8.0 # explicit numeric release
+```
+
+Active sessions/foreign home consumers are refused, never stopped implicitly. The
+command changes Pi only; tmux and other imported data stay unchanged. Recognized legacy
+npm installations can migrate; unknown wrappers are refused. Old managed releases and
+legacy npm files are kept; selecting an already installed release is retry-safe. An
+interrupted helper or stale installer lock requires operator inspection before retry.
+Pin updates must rerun the guidance story's native Pi instruction/skill discovery check.

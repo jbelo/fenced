@@ -58,7 +58,7 @@ class GatewayTests(unittest.TestCase):
         if self.attached:networks['internal']={'NetworkID':binding['internal_network_id'],'IPAddress':binding['address'],'Aliases':['agent-gateway']}
         self.docker.objects['container','external-gateway']={'Id':binding['container_id'],'Name':'external-gateway',
             'Config':{'Labels':{'io.agent-gateway.instance-id':binding['instance_id'],'io.agent-gateway.consumer-environment-id':binding['environment_id']}},
-            'HostConfig':{},'State':{'Status':'running' if self.running else 'exited','Running':self.running},
+            'HostConfig':{},'Mounts':[],'State':{'Status':'running' if self.running else 'exited','Running':self.running},
             'NetworkSettings':{'Networks':networks}}
         return {k:v for k,v in self.enrollment.items() if k!='credentials'} | {
             'identity_match':True,'attached':self.attached,'running':self.running,'maintenance':self.maintenance,'conflicts':self.conflicts}

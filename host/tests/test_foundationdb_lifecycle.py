@@ -37,7 +37,7 @@ class FoundationDBTests(unittest.TestCase):
 
     def test_create_start_repeat_session_and_retained_recreate(self):
         self.configure();self.execute('create');first=self.metadata()
-        self.assertFalse(any(c[1]=='start' for c in self.docker.calls))
+        self.assertFalse(any(c[1]=='start' and '--attach' not in c for c in self.docker.calls))
         self.execute('start');self.execute('start');self.assertEqual(self.configures,1)
         session=self.execute('session',command='true')
         args=next(c for c in self.docker.calls if c[:2]==('container','create') and session['name'] in c)
@@ -80,7 +80,7 @@ class FoundationDBTests(unittest.TestCase):
     def test_tool_mismatch_prevents_server_start_and_session(self):
         self.configure();self.execute('create');self.fail_version=True
         with self.assertRaisesRegex(e.Conflict,'version'):self.execute('session',command='true')
-        self.assertFalse(any(c[:2]==('container','start') for c in self.docker.calls))
+        self.assertFalse(any(c[:2]==('container','start') and '--attach' not in c for c in self.docker.calls))
         self.assertEqual(self.configures,0)
         self.assertFalse(json.loads((self.instance().directory/'runtime.json').read_text())['started'])
 

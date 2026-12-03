@@ -122,10 +122,11 @@ def squid_policy(manifest):
 
 
 class Docker(observer.Docker):
-    def call(self, *args, capture=True, input=None):
+    def call(self, *args, capture=True, input=None, output_to_stderr=False):
         try:
             result = subprocess.run(['docker', '--context', self.context, *args], input=input,
-                                    text=True, capture_output=capture, timeout=120 if capture else None)
+                                    text=True, capture_output=capture, stdout=sys.stderr if output_to_stderr and not capture else None,
+                                    timeout=120 if capture else None)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise observer.InspectionError('Docker operation failed or timed out; inspect state before retry') from exc
         if result.returncode:
@@ -307,7 +308,11 @@ class Environment:
             path = self.directory / 'squid.conf'; state.check_path(path, self.roots)
             require(path.read_text() == squid_policy(self.manifest), 'generated proxy policy changed; refusing startup')
 
-    def create(self, credentials=None):
+    def create(self, credentials=None, for_import=False):
+        import fenced_home_setup
+        if for_import and self.record and any(r["role"]=="agenthome" for r in self.record["resources"]):
+            setup=fenced_home_setup.receipt(self)
+            require((setup and setup["mode"]=="import") or (self.snapshot["operation"] or {}).get("home_setup")=="import", "--for-import requires a new empty home; existing homes are unchanged")
         self.preflight()
         if m.retained_record(self.record) and not self.snapshot['operation']:
             self.check_retained_networks(self.record['resources'])
@@ -359,7 +364,10 @@ class Environment:
                        'phase': 'pending', 'steps': removals + [dict(action='create', role=r['role'], kind=r['kind'], name=r['name'],
                          creation_id=str(uuid.uuid4()), prior_id=None, result_id=None, status='pending') for r in desired
                          if r['role'] not in saved_roles or r['role'] in removed_roles]}
+            if 'agenthome' not in saved_roles:
+                journal['home_setup'] = 'import' if for_import else 'fresh'
             self.save('operation', journal)
+        if for_import: require(journal.get('home_setup')=='import', '--for-import cannot change existing setup intent')
         if journal.get('source_manifest', self.manifest) != self.manifest:
             # Recheck on retries too: a pending journal never authorizes replacing
             # resources beneath a session or service started outside this executor.
@@ -442,6 +450,7 @@ class Environment:
         self.observation(permit_pending=True)
         self.check_config()
         for key in self.manifest['capabilities']: self.adapters[key].ensure(credentials)
+        if journal.get('home_setup'): fenced_home_setup.prepare(self,journal['home_setup'])
         self.save('record', {**self.record, 'manifest': self.manifest})
         (self.directory / 'operation.json').unlink()
         parent_fd = os.open(self.directory, os.O_RDONLY)
@@ -556,6 +565,8 @@ class Environment:
         require(not pending or pending['phase'] == 'complete', 'home import pending; resume import-home first')
         require(self.record is not None, 'environment absent; run create first')
         require(not self.snapshot['operation'], 'pending operation; resume it before start')
+        import fenced_home_setup
+        fenced_home_setup.admit(self)
         self.marker(False)
         self.preflight()
         observed, sessions, plan = self.observation()
@@ -712,7 +723,9 @@ class Environment:
         purge_feedback(self.directory)
         from fenced_guidance import cleanup
         cleanup(self, identity)
-        for filename in ('squid.conf', 'home-import.json', 'record.json', 'runtime.json'):
+        import fenced_home_setup
+        fenced_home_setup.purge(self)
+        for filename in ('squid.conf', 'home-import.json', 'home-setup.json', 'record.json', 'runtime.json'):
             path = self.directory / filename
             state.check_path(path, self.roots)
             if path.exists(): path.unlink()

@@ -102,7 +102,7 @@ class EnvironmentTests(unittest.TestCase):
     def test_create_stopped_and_repeat_preserves_ids(self):
         self.proxy();self.execute('create')
         ids={k:v['Id'] for k,v in self.docker.objects.items()}
-        self.assertFalse(any(c[1]=='start' for c in self.docker.calls))
+        self.assertFalse(any(c[1]=='start' and '--attach' not in c for c in self.docker.calls))
         self.assertFalse(self.execute('create')['created'])
         self.assertEqual(ids,{k:v['Id'] for k,v in self.docker.objects.items()})
     def test_create_recovers_exact_journal_identity(self):

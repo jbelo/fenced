@@ -25,13 +25,15 @@ fenced shell --env project
 fenced shell --env project --story my-story
 ```
 
-`init` writes only a manifest. `create` provisions resources stopped. `shell` starts
+`init` writes only a manifest. `create` provisions resources stopped and prepares new private homes with Pi and tmux.
+Use `create --for-import` to reserve an empty import target instead. `shell` starts
 an existing stopped environment when necessary. In a story session only the selected
 story subtree is writable; the rest of the workspace is read-only. A host edit to a
 context file is visible at `/context/notes`; agents cannot write that mount.
 
 ## Host operations
 
+- `fenced upgrade-pi --env project [--version VERSION]`: explicit Pi upgrade with stopped home consumers.
 - `fenced import-home --env project --source-volume SOURCE`: one-time copy from a
   quiesced existing volume into a new, empty private home, before first start. Source
   stays read-only and unchanged; retries use a protected journal. No incremental merge.

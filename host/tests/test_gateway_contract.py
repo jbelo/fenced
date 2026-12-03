@@ -42,7 +42,7 @@ class GatewayContractTests(unittest.TestCase):
         self.assertEqual(raw['Labels']['io.fenced.environment-id'], record['environment_id'])
         self.assertEqual(raw['Labels']['io.fenced.role'], 'internal')
         self.assertTrue(raw['Internal']); self.assertEqual(raw['Driver'], 'bridge')
-        before = {p.name: (p.stat().st_ino, p.read_bytes()) for p in directory.iterdir()}
+        before = {str(p.relative_to(directory)): (p.stat().st_ino, p.read_bytes()) for p in directory.rglob('*') if p.is_file()}
         inode = directory.stat().st_ino
         with state.environment_lock(directory, roots):
             self.assertEqual(state.read_json(directory / 'record.json', roots), record)
@@ -60,7 +60,7 @@ sys.exit(99)
             self.assertEqual(result.returncode, 4)
         with state.environment_lock(directory, roots): pass
         self.assertEqual(directory.stat().st_ino, inode)
-        self.assertEqual(before, {p.name: (p.stat().st_ino, p.read_bytes()) for p in directory.iterdir()})
+        self.assertEqual(before, {str(p.relative_to(directory)): (p.stat().st_ino, p.read_bytes()) for p in directory.rglob('*') if p.is_file()})
 
     def test_boundaries_and_errors_fail_closed_without_creation(self):
         missing = self.home / 'absent'

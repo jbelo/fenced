@@ -1729,3 +1729,32 @@ If the draft body has no Markdown H1, prepend `# <story>` and a blank line. Pres
 the body otherwise, including an existing H1; headings inside fenced/indented code
 are not ticket titles. Prepared publication receipts retain their original bytes for
 crash recovery rather than being reformatted on retry.
+
+## Fresh private home preparation
+
+Only a newly created agenthome resource with journaled `home_setup: fresh` intent
+receives automatic Pi/tmux setup. `scripts/pi-version` is the single default (also
+read by legacy Make); bumping it requires native Pi discovery verification. Existing,
+retained and imported homes are unchanged. The pin initializes a home; it does not
+lock Pi against later in-home updates.
+
+Create runs the existing installer scripts in owned, labelled transient containers:
+root initialization/tmux on network none, Pi as the session UID on the host-managed
+bridge. No workspace/credentials are mounted, no ports published, and no agent-session
+network policy changes. Scripts/config come from trusted installed Fenced and are copied into protected
+environment state for Docker bind mounts (Colima need not share the host Nix store). Setup state
+is bound to environment UUID plus recorded home physical ID. Pending create blocks
+start/shell; retry resumes the recorded intent/version, preserving completed setup.
+
+`create --for-import` records import intent, leaves the volume empty and skips setup;
+then `import-home --source-volume NAME` must complete before start/shell. A prepared
+home cannot be imported into. The existing empty-target rule remains strict. Old homes
+without setup metadata gain no automatic setup authority. Purge removes setup metadata.
+
+`upgrade-pi --env NAME [--version MAJOR.MINOR.PATCH]` is an explicit host operation under
+the environment lock. It requires a stopped environment, completed import/setup, and
+no running container using that home (including foreign consumers). It never stops
+consumers itself or updates tmux. The same Pi installer accepts an explicit upgrade
+action, retains old release/npm files, validates the requested release and atomically
+switches the managed current-version/entrypoint. Unknown entrypoints are refused.
+No automatic upgrade occurs on start, shell, repeated create or pin changes.
