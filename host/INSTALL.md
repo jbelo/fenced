@@ -215,6 +215,12 @@ results. Status never contacts Docker/SSH or creates state. Remote inventory car
 its observation timestamp; it is not live health. Rejected proposals are reported,
 not auto-promoted. Status exit 0 does not mean the last collection succeeded.
 
+During collection, empty session outboxes and their session metadata are pruned only
+when read-only Docker checks confirm the session container no longer exists. Stopped
+containers, nonempty outboxes and interrupted capture jobs retain their metadata.
+If Docker is unavailable, collection still works and housekeeping is skipped. Pending
+and rejected items retain their embedded provenance; `--status` never runs cleanup.
+
 Collector state is under `~/.local/state/fenced/feedback/`; per-environment snapshots,
 provenance and rejections are under that environment's `feedback/`. Do not edit these
 while collecting. Interrupted deliveries retry using IDs. If a publication is marked

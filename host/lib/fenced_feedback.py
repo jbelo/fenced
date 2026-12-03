@@ -18,6 +18,7 @@ import uuid
 import yaml
 import fenced_model as m
 import fenced_state as state
+import fenced_observe as observer
 
 MAX_DRAFT = 256 * 1024
 MAX_BATCH = 16 * 1024 * 1024
@@ -261,10 +262,44 @@ class Source:
                             os.rename(entry, job / 'input'); sync(outbox); sync(job)
                             size = self.finish_capture(env, job, outbox)
                             number += 1; count += 1; used += size; total += size
+                    self.close_empty_session(env, path, p, record, outbox)
                     atomic(cursor_path, {'last': str(path)})
             except (Conflict, m.Error, OSError, state.Changed, state.Busy) as exc:
                 self.errors.append({'environment': env.name, 'code': 'busy' if isinstance(exc, state.Busy) else 'recovery-required'})
         return count
+
+    def close_empty_session(self, env, path, provenance, record, outbox):
+        """Caller holds source + environment locks. Absence must be observed, not guessed.
+
+        Pending snapshots and rejection intents already embed their own provenance.
+        An unfinished capture still needs its session record to resume, so retain it.
+        """
+        state.check_path(outbox, directory=True)
+        if outbox.exists() and any(outbox.iterdir()): return
+        capture = env / 'feedback/capture'
+        state.check_path(capture, directory=True)
+        if capture.exists():
+            for job in capture.iterdir():
+                intent = read(job / 'intent.json')
+                if not intent or intent['provenance']['session_id'] == provenance['session_id']: return
+        try:
+            # Use applied context, never a newly edited manifest or ambient default.
+            docker = observer.Docker(record['manifest']['runtime']['context'])
+            docker.runtime()  # Validates overrides, local socket and reachable daemon.
+            names = docker.run('container', 'ls', '--all', '--no-trunc', '--format', '{{.Names}}', json_output=False)
+            expected = m.resource_name(provenance['environment'], 'session', provenance['session_id'])
+            if expected in names: return  # Includes exited containers and foreign name occupants.
+            ids = docker.run('container', 'ls', '--all', '--quiet', '--no-trunc', '--filter',
+                             observer.PREFIX + 'session-id=' + provenance['session_id'], json_output=False)
+            if ids: return  # Also keep renamed containers bearing the session identity.
+        except (observer.InspectionError, m.Error, OSError, KeyError, TypeError, ValueError):
+            return  # Optional housekeeping must not turn unavailable Docker into absence.
+        if outbox.exists():
+            try: outbox.rmdir()  # Never recursively remove a nonempty directory here.
+            except OSError: return  # A concurrent host writer or failed removal keeps provenance.
+            sync(outbox.parent)
+        state.check_path(path)
+        path.unlink(); sync(path.parent)
 
     def finish_capture(self, env, job, outbox):
         state.check_path(job, directory=True)

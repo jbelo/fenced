@@ -23,6 +23,12 @@ class FeedbackTests(unittest.TestCase):
         self.path = directory / 'dev.yaml'
         self.path.write_text(json.dumps(self.manifest))
         self.path.chmod(0o600)
+        # Subprocess protocol fixtures also inherit this unavailable Docker stub;
+        # collection tests never consult a real daemon.
+        bin_dir=self.home/'bin'; bin_dir.mkdir()
+        docker=bin_dir/'docker'; docker.write_text('#!/bin/sh\nexit 1\n'); docker.chmod(0o700)
+        environment=patch.dict(os.environ, PATH=str(bin_dir)+os.pathsep+os.environ['PATH'])
+        environment.start(); self.addCleanup(environment.stop)
     instance = base.EnvironmentTests.instance
     execute = base.EnvironmentTests.execute
 

@@ -1357,6 +1357,15 @@ has null story. Paths come from the validated session selection, never draft tex
 Only the selected leaf is writable by the session UID; protected ancestors and
 metadata remain host-owned and satisfy existing state trust checks. Failed session
 creation retains an identifiable unused record for explicit recovery, not adoption.
+During collection, an empty outbox and its session provenance record are removed
+only after read-only Docker checks in the applied environment context confirm that
+neither the derived container name nor the session UUID label exists (including
+stopped containers). Unavailable/failed Docker checks skip cleanup; collection does
+not start anything. Unfinished capture jobs retain the record for recovery. Pending
+snapshots and rejected intents keep their embedded provenance independently. Cleanup
+holds the environment lock, uses rmdir only, and leaves nonempty outboxes untouched.
+Read-only status does not perform this housekeeping or contact Docker.
+
 Source-host UUID is allocated once in host state, independent of hostname, Docker
 ID and environment recreation. Hostnames and hub remote names are display labels.
 Do not silently regenerate missing provenance for existing drafts.
