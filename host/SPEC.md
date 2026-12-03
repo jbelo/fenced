@@ -1594,7 +1594,7 @@ Agent context documents optional `/outbox`, the minimal draft format, recommende
 headings and `.tmp`-then-rename submission. Absence of `/outbox` means feedback is off;
 agents must not create alternative host paths or request egress to submit feedback.
 
-## Generated session guidance v1 — proposal for owner review (2026-12-03)
+## Generated session guidance v1 — accepted (2026-12-03)
 
 Generate an immutable bundle for every new manifest session from trusted installed
 Fenced sources and the selected manifest/session scope. Mount it read-only at
@@ -1633,12 +1633,12 @@ and skill Markdown templates, never executable resources. Validate/escape insert
 text as Markdown data, not a second template pass.
 
 Capability selection is exactly the manifest's capabilities, including on-demand
-ones. For non-service tooling, propose optional manifest
+ones. For non-service tooling, optional manifest
 `guidance: {extras: [agent-public-api, agent-public-api-runtime]}` (default empty,
 new-sessions-only). These entries select trusted `agent-guidance.json` descriptors
 beside those extras; they never create resources or imply a service is available.
 No inference from image names, installed legacy skills, or another extra's dependencies.
-Core adds `backlog-ticket` only when feedback is enabled; it writes the accepted minimal
+Core adds its `fenced-outbox` skill only when feedback is enabled; it writes the accepted minimal
 frontmatter/body to `/outbox` using `.tmp` then rename, never workspace inbox/_TODO.
 
 ### Discovery and imported-home handling
@@ -1664,7 +1664,7 @@ To suppress stale harness copies, overlay `$HOME/.go-agent-harness.md` and
 overlay the skill discovery directories above (and legacy `$HOME/.codex/skills`)
 with the generated selection, rather than deleting or rewriting their stored contents.
 This deliberately hides **all** imported skills in those directories, including owner
-custom skills, for this session. Owner approval of this tradeoff is required; preserve
+custom skills, for this session. The owner accepted this tradeoff; preserve
 all original bytes for use outside these mounts and an explicit later migration.
 Do not silently copy home content into the trusted bundle. Unexpected file types or
 symlinked mount targets require an actionable refusal, never replacement/deletion.
@@ -1677,3 +1677,15 @@ Implementation evidence must cover enabled/disabled extras, feedback and context
 variants, restricted tokens, read-only mount targets, preservation of imported data,
 and discovery in Pi/Claude/Codex using a synthetic home. Live acceptance uses only a
 scratch environment, a service check via its generated skill, and verified cleanup.
+
+Context entries may declare `skills: <relative subpath>` (`.` selects the whole folder).
+Snapshot those skill directories at session start, while the context mount remains live.
+Require operator ownership, no symlinks or overlap with writable mounts, bounded regular
+files and valid SKILL.md name/description. Merge with generated skills in the same
+read-only projections; name clashes refuse the session and all Fenced names are reserved,
+even when their extras are disabled. The manifest is the single declaration of this
+managed set; plan and the generated index list the resulting names and sources. Owner
+content remains owner-trusted, not certified by Fenced. Repository-discovered skills
+are outside this contract. The owner's `backlog-ticket` is not Fenced-owned: it may be
+selected from a context folder, but the guide directs feedback to `fenced-outbox` when
+feedback is enabled. No owner skill is silently rewritten or deleted.
