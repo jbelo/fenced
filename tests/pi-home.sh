@@ -24,11 +24,11 @@ setup migrate-agent-pi
 run sh -c '
 set -eu
 test "$(readlink "$HOME/.local/bin/pi")" = ../../.pi/agent/bin/pi
-test "$("$HOME/.local/bin/pi" --version)" = 1.5.2
+test "$("$HOME/.local/bin/pi" --version)" = "$1"
 test -f "$HOME/.local/lib/node_modules/@earendil-works/pi-coding-agent/.preserve-test"
 # Existing processes retain both their old managed and old npm modules.
 test "$(node "$HOME/.local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" --version)" = 1.5.2
 test "$("$HOME/.pi/agent/install/releases/1.5.0/node_modules/.bin/pi" --version)" = 1.5.0
 test -f "$HOME/.pi/agent/fenced-legacy-pi-target"
-'
+' sh "$(cat "$repo_dir/scripts/pi-version")"
 echo 'Managed installation, coexistence migration, failure preservation and idempotence passed.'

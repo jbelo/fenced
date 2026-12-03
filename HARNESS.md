@@ -473,7 +473,7 @@ The launcher also prepares a user-local npm install path in the writable home vo
 The proxy allowlist includes npm registry access so user-local npm installs can work through Squid.
 
 `make init-volumes` installs managed Pi into `$HOME/.pi/agent/install`, using
-`make install-agent-pi` (default `PI_VERSION=1.5.2`). Versioned releases use Pi's
+`make install-agent-pi` (default `PI_VERSION` read from `scripts/pi-version`). Versioned releases use Pi's
 published lockfile and `npm ci --ignore-scripts`. `$HOME/.local/bin/pi` selects
 the managed launcher. Existing installations are preserved during initialization.
 

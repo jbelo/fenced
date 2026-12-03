@@ -4,7 +4,7 @@ AGENT_HOME := /home/agent
 
 AGENTHOME := agenthome
 GOMODCACHE := gomodcache
-PI_VERSION ?= 1.5.2
+PI_VERSION ?= $(shell cat "$(REPO_DIR)/scripts/pi-version")
 
 REPO_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 INSTALL_DIR ?= $(HOME)/.local/bin
