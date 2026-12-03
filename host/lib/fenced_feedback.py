@@ -491,6 +491,26 @@ def config(path=None):
     return {**value, 'remotes': remotes}
 
 
+def has_h1(body):
+    """Recognize ATX/setext H1s, ignoring fenced and indented code."""
+    fence = None
+    previous = ''
+    for line in body.splitlines():
+        marker = re.match(r' {0,3}(`{3,}|~{3,})(.*)$', line)
+        if fence:
+            if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip():
+                fence = None
+            continue
+        if marker:
+            fence = marker[1]; previous = ''; continue
+        if line.startswith(('    ', '\t')):
+            previous = ''; continue
+        if re.match(r' {0,3}#(?:[ \t]|$)', line): return True
+        if previous.strip() and re.fullmatch(r' {0,3}=+[ \t]*', line): return True
+        previous = '' if re.match(r' {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-+*][ \t]+|[0-9]+[.)][ \t]+)', line) else line
+    return False
+
+
 class Hub:
     def __init__(self, value):
         self.config = value
@@ -515,13 +535,14 @@ class Hub:
             atomic(path, {'phase': 'complete', 'content_sha256': digest(data), 'decision': decision})
             return decision, False
         if receipt is None:
-            date = datetime.now().astimezone().date().isoformat()
+            date = datetime.now().astimezone().date()
             slug = re.sub('[^a-z0-9]+', '-', fields['story'].lower()).strip('-')[:80] or 'feedback'
-            filename = date + '-' + slug
+            filename = date.isoformat() + '-' + slug
             metadata = {'type': 'ticket', 'status': 'inbox', 'priority': fields.get('priority', 'medium'),
                         'story': fields['story'], 'created': date}
             if 'project' in fields: metadata['project'] = fields['project']
             metadata['feedback'] = {**item['provenance'], 'id': item['id'], 'source_label': label, 'collected_at': now()}
+            if not has_h1(body): body = '# ' + fields['story'] + '\n\n' + body
             content = '---\n' + yaml.safe_dump(metadata, allow_unicode=True, sort_keys=False) + '---\n' + body
             receipt = {'phase': 'prepared', 'content_sha256': digest(data), 'filename': filename + '.md',
                        'base': filename, 'suffix': 1, 'content': content, 'workspace': self.config['workspace']}

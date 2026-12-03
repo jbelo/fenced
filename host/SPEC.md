@@ -1723,3 +1723,9 @@ known safe schema/path-validation explanations. Do not echo raw parser exception
 input values, draft text, credentials, paths embedded in exceptions, or remote errors.
 Local per-source diagnostics carry the same safe reasons without changing the export
 wire format or existing exit codes.
+
+Collected tickets emit `created` as an unquoted YAML date in the hub's local timezone.
+If the draft body has no Markdown H1, prepend `# <story>` and a blank line. Preserve
+the body otherwise, including an existing H1; headings inside fenced/indented code
+are not ticket titles. Prepared publication receipts retain their original bytes for
+crash recovery rather than being reformatted on retry.
