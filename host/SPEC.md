@@ -1328,3 +1328,254 @@ inherited from the host. Core filters adapter
 `session_environment()` entries for these names, including bare names, so later
 Docker `--env` arguments cannot replace them. This applies to newly created sessions;
 existing sessions are unchanged.
+
+## Agent feedback outbox v1 — proposal for owner review (2026-12-03)
+
+This section is a proposed contract, not implemented behavior. It does not authorize
+agent writes to the hub, network access, credentials, installation or deployment.
+Agent feedback is untrusted ticket input, never an instruction to the collector.
+
+### Selection, session mount and provenance
+
+Manifest `feedback: off | outbox` defaults to `off` (including existing manifests).
+Changing it affects new sessions only and does not recreate environment resources.
+`outbox` adds one writable, non-recursive bind mount at `/outbox` from
+`<state>/environments/<env>/outbox/<session-uuid>/`. No other session directory,
+collector metadata, pending/rejected directory or hub path is mounted. No capability,
+Docker socket, credential or egress grant is added. Session removal leaves drafts;
+stop/delete retain drafts and collector receipts. Purge refuses while unresolved
+outbox/pending/rejected data exists; explicit operator archival/removal is separate.
+Opting out does not discard or prevent collection of older drafts.
+
+Before session creation, core allocates its existing session UUID and persists a
+protected provenance record outside the mount. It contains schema version, persistent
+source-host UUID, environment UUID and name, session UUID, session creation UTC time,
+workspace root and nullable story path relative to that workspace. A meta session
+has null story. Paths come from the validated session selection, never draft text.
+Only the selected leaf is writable by the session UID; protected ancestors and
+metadata remain host-owned and satisfy existing state trust checks. Failed session
+creation retains an identifiable unused record for explicit recovery, not adoption.
+Source-host UUID is allocated once in host state, independent of hostname, Docker
+ID and environment recreation. Hostnames and hub remote names are display labels.
+Do not silently regenerate missing provenance for existing drafts.
+
+**Proposed cap interpretation requiring owner acceptance:** accept at most 16 draft
+files / 4 MiB per session per collection, each at most 256 KiB (raw UTF-8 bytes).
+Bound every read before allocation, including frontmatter (16 KiB, scalar depth 1),
+filenames and rejection diagnostics. Batches globally contain at most 256 drafts /
+16 MiB decoded content; rotate a persistent cursor to avoid starving later sessions.
+Overflow files remain for subsequent bounded collection; oversized files are rejected
+without reading their full contents. Reject nonregular entries and nested directories
+without traversing them. A session directory is not recursively scanned.
+
+These are intake/processing caps, **not an agent-writable disk quota**. A plain bind
+mount cannot enforce portable byte/inode limits. V1 recommends documenting that
+limit rather than adding privileged quota/filesystem management. If the acceptance
+criterion requires hard writable-space/file-count caps, that must be resolved before
+implementation: use an enforceable storage backend or revise the drop interface;
+do not represent collector limits as protection from agent disk exhaustion.
+
+### Draft format and validation
+
+Agents write a temporary `.tmp` file, then rename it to a ready name matching
+`[a-z0-9][a-z0-9-]{0,79}.md`. Temporary names are ignored, never exported. No path
+separators, dot segments, links, devices, FIFOs or sockets; ready files must be regular
+files with one link. Access is descriptor-relative/no-follow, with ancestry and file
+identity checks; refuse unsafe state rather than following substituted paths.
+
+A draft is UTF-8 Markdown without NUL, with one YAML frontmatter mapping. Required:
+`story` (nonempty string, <=200 characters). Optional: `priority` (low/medium/high/
+critical, default medium), `project` (simple slug, <=64 characters). Reject unknown
+keys, duplicate YAML keys, aliases/tags, nested values, invalid encodings and invalid
+types. In particular agents may not supply status, provenance, IDs, dates or paths.
+Required body headings: an H1 matching story, and H2 Problem, Goal, Scope,
+Implementation Notes, Acceptance Criteria. Require at least one unchecked `- [ ]`
+criterion; section bodies must be nonempty. Body text is retained as inert Markdown,
+never evaluated, interpolated into shell commands or automatically curated. Rendering
+Markdown is outside collector authority; the owner reviews links and embedded text.
+
+Example draft:
+
+```markdown
+---
+story: Improve timeout diagnostics
+priority: medium
+project: fenced
+---
+# Improve timeout diagnostics
+## Problem
+A timeout does not identify the failed check.
+## Goal
+Make the failing check visible.
+## Scope
+Host diagnostics only.
+## Implementation Notes
+Include the check name without secrets.
+## Acceptance Criteria
+- [ ] A timeout names the failed check.
+```
+
+Hub serialization creates `type: ticket`, `status: inbox`, validated priority/story/
+project and `created` from hub local filing date. It adds `feedback` metadata:
+`version`, `id`, `source_host_id`, `source_label`, `environment_id`, `environment`,
+`session_id`, `workspace`, nullable `story_path`, `session_created_at`, `captured_at`,
+`collected_at`, `source_filename`, `content_sha256`. All timestamps except the date
+are RFC3339 UTC. Remote provenance is host-generated but remains an assertion by the
+configured remote, not cryptographic proof that a session was trustworthy. Do not
+log draft text, credentials, arbitrary remote stderr or config secrets.
+
+### Capture, identity and retention
+
+A per-source collect lock serializes capture/export/ack and local collection. Move
+ready entries atomically into a private capture area on the same filesystem; the
+agent loses pathname access. Rename does not revoke an already-open agent descriptor:
+copy through a bounded no-follow descriptor into a new private snapshot, verify file
+identity/size/stat stability, then validate/hash that snapshot. Retry unstable captures
+without acknowledging or discarding them. A private snapshot is the immutable unit;
+never export the moved agent inode itself. Crash recovery resumes private captures.
+
+ID format: `fb1-<64 lowercase hex>`, SHA-256 of UTF-8 canonical JSON
+`[1, source_host_uuid, environment_uuid, session_uuid, source_filename, content_sha256]`
+(compact separators, no ASCII escaping). Content hash covers exact captured bytes,
+not normalized YAML. Same source name and bytes resend the same ID; changed content
+is a new proposal. Identical text under a new filename/session is deliberately a new
+proposal. This is delivery deduplication, not semantic duplicate-ticket detection.
+
+Pending immutable snapshots and metadata live outside all mounts in protected source
+collector state. Preserve them until an authenticated hub acknowledgement is applied.
+Invalid local captures go to protected `rejected/` with a bounded reason and provenance.
+For oversized/unsafe entries, retain the quarantined entry and metadata without copying
+or traversing its contents. No automatic expiry or recursive deletion of rejections.
+Source collection can continue after environment deletion from retained provenance;
+missing registered policy/state is reported as an error, never reconstructed from
+names or agent files. Collection never launches sessions or changes Docker resources.
+
+### Hub configuration and durable filing
+
+Protected `~/.config/fenced/hub.yaml` is the authoritative hub configuration:
+
+```yaml
+version: 1
+workspace: /absolute/path/to/hub-workspace
+remotes:
+  - name: vm-one
+    target: fenced-feedback-vm-one
+```
+
+`workspace` is the existing absolute canonical hub workspace root; destination is
+always its `inbox/`, never an agent-supplied path. Require host ownership, protected
+config/ancestors and no symlink substitution. Reject a hub inbox writable by a session
+according to registered manifest write boundaries. No cwd inference or implicit real
+workspace default. `--hub-config PATH` permits an explicit protected test/config file;
+no separate `--workspace` override in v1. Export-only remote hosts need no hub.yaml.
+Local manifests provide environment/workspace context, never the hub destination.
+Remote `name` is a unique simple label; `target` is a single restricted SSH host alias
+or user@host token (no leading dash, whitespace or shell syntax). Operator SSH config
+holds identity file/port/host verification; no secrets or shell fragments in hub.yaml.
+
+`fenced collect` collects local enabled/retained outboxes and each configured remote.
+Use argument arrays, BatchMode, strict host-key checking and bounded timeouts. One
+unreachable remote does not prevent other sources; report partial failure and retry
+later. Never create SSH keys or accept unknown host keys automatically.
+
+Output filename is `<created>-<safe-story-slug>.md`, with `-2`, `-3`, ... on collision.
+No overwrite. Persist a private transaction intent and destination candidate first,
+write/fsync staged bytes, publish atomically without replacement, fsync the directory,
+then durably mark the receipt filed before acknowledging. Receipt key is the full ID.
+Recover a crash after publication by matching the embedded ID and expected bytes;
+never allocate a second filename blindly. If publication is ambiguous (e.g. owner moved
+or edited the file before recovery), report recovery-required and hold acknowledgement
+until reconciled. A committed receipt remains authoritative even if the owner later
+moves, edits or deletes the ticket; collection must not resurrect it. Distinct content
+presented under an existing ID is a protocol conflict, not a duplicate.
+
+Use the same capture, validation, receipt and acknowledgement path for local and
+remote sources. Hub keeps bounded metadata receipts indefinitely; no automatic ledger
+pruning. Local source data is removed only after a committed filed receipt. Rejections
+are durable decisions, not successful inbox filing; preserve their reason and bytes
+in protected rejected storage, not inbox. Rejecting one draft does not reject a batch.
+
+### Export/ack wire protocol v1
+
+One `ssh <target> fenced collect --export` invocation is a bidirectional, bounded
+JSON Lines exchange: source stdout exports, hub stdin acknowledges. This keeps the
+SSH forced command exactly `fenced collect --export`; it must ignore/reject original
+SSH command substitution and expose no general shell or separate unrestricted ack
+command. Dedicated per-remote keys and `restrict` are operator setup, not v1 collect
+side effects. Export performs no recursive remote pulls.
+
+UTF-8, one JSON object per line, no duplicate keys, no unknown message types, no
+NaN, maximum 512 KiB per line, 256 draft messages / 16 MiB decoded payload per batch.
+Base64 encodes exact Markdown bytes; reject noncanonical encoding and hash mismatch.
+No archive paths, tar extraction, executable content or peer-provided output paths.
+
+Source sends hello, drafts, then batch_end, flushes stdout and waits for ack plus EOF:
+
+```json
+{"type":"hello","version":1,"source_host_id":"<uuid>","batch_id":"<uuid>"}
+{"type":"draft","id":"fb1-<hash>","provenance":{"environment_id":"<uuid>","environment":"dev","session_id":"<uuid>","workspace":"/source/workspace","story_path":null,"session_created_at":"2026-12-03T12:00:00Z","captured_at":"2026-12-03T12:10:00Z","source_filename":"timeout.md","content_sha256":"<hash>"},"content_base64":"<base64>"}
+{"type":"batch_end","batch_id":"<uuid>","count":1,"remaining":0}
+```
+
+Hub recomputes IDs/hashes and validates provenance field types, draft schema and
+limits. Pin observed source-host UUID to the configured remote on first successful
+exchange in protected hub state; subsequent changes require explicit operator review.
+After durable filing or duplicate receipt lookup, hub sends one ack object and closes
+stdin. Each decision refers only to an ID offered in this batch:
+
+```json
+{"type":"ack","version":1,"batch_id":"<uuid>","decisions":[{"id":"fb1-<hash>","outcome":"filed"}]}
+```
+
+Alternative outcome: `rejected`, with a fixed `reason_code` (format, size, unsafe-entry,
+invalid-provenance, invalid-content) and optional bounded plain-text `reason` <=512
+characters. Hub durably quarantines validly framed rejected data and records that
+decision before sending it. Source applies `filed` by removing only that pending
+snapshot; applies `rejected` by moving it to source rejected storage with the reason,
+not deleting it. Acknowledgements never contain a deletion path. Unknown IDs, duplicate
+contradictory decisions or mismatched batch IDs abort ack application; validate the
+entire ack before any changes. Changes are journaled for repeat/crash recovery.
+Malformed framing/oversized wire messages abort the transport with no acknowledgement;
+the source keeps its pending data. Omitted decisions mean retry, not rejection.
+
+Source finally sends `ack_result` with batch ID and applied filed/rejected counts.
+Lost connection/ack/result is safe: absent committed ack, source resends; hub returns
+the stored decision without refiling. Receiver acknowledges only its completed durable
+decisions; a source failure before applying them causes duplicates on the wire, never
+additional tickets. Protocol diagnostics go to bounded stderr, never mixed with stdout.
+
+### Locking, status and future timer
+
+Host-local collector metadata/locks live under `<state>/feedback/`, not inside mounts.
+Use the existing macOS/Linux lock primitive, nonblocking and crash-releasable. Order:
+hub collect lock, source collect lock, then brief per-environment locks for capture/
+provenance interaction; release environment locks before network operations. Remote
+export takes only its source lock. One source exporter at a time; no reciprocal pulls.
+A separate hub lock prevents on-demand/timer overlap across the whole run. Lock paths
+are fixed by state root, not config filename, so alternate configs cannot race.
+A remote idle timeout releases its export lock while retaining unacknowledged snapshots.
+
+`fenced collect --status [--hub-config PATH]` is read-only JSON: version, hub workspace,
+last attempt/success times, running/busy indicator, per-source last result and counts
+(pending, rejected, filed, duplicate, deferred, unknown where inventory is incomplete),
+last bounded error code/message, and timer state (not-installed/installed/unknown).
+No SSH, Docker, collection, source mutation or state-directory creation. Cached remote
+counts include observed_at and are explicitly stale. Missing state returns uninitialized,
+not a fabricated successful run. Status uses atomic snapshots and is available while
+collect is busy; an instantaneous running indicator is advisory.
+
+Collect stdout is a versioned JSON summary with per-source results and aggregate counts.
+Exit 0: all attempted sources complete (including explicitly reported rejected drafts);
+1: operational/transport partial failure; 2: invalid invocation/configuration;
+3: conflict/recovery-required; 4: busy. Conflict outranks partial failure; otherwise
+busy outranks partial failure if a source was skipped for contention. Valid --status
+returns 0 even if its cached last run failed; invalid config returns 2, unreadable state
+returns 1. Export uses these codes plus its wire stream; it never files hub tickets.
+
+A later launchd timer invokes exactly on-demand collect and shares its lock, status and
+retry behavior. Timer installation/removal, forced-key setup and remote VM validation
+are later tasks; this proposal does not perform them. Recommended test evidence:
+per-session isolation; bounded hostile entries; final inbox schema; collision handling;
+crash at capture/publication/receipt/ack; dropped ack dedup; reject persistence;
+concurrent collects; read-only status; synthetic local/fake-SSH end-to-end before any
+separately authorized remote live check.
