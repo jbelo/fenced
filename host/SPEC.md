@@ -2066,3 +2066,17 @@ support them. Re-add preserves data version/mode restrictions; service removal r
 private data and protected TLS/cluster identity. Purge retires them. No tokens, private
 keys, resolved environment variables or draft contents enter these new journal fields.
 Same-CA OpenBao leaf renewal remains its existing service-only, no-session-stop path.
+
+## Optional managed-service initialization
+
+A packaged adapter may snapshot validated initialization input during create and run
+its idempotent init hook after transport readiness on host start/service start.
+Session admission only checks completion. `fenced service init SERVICE --env E`
+retries explicitly on a running owned service. Init-only edits prepare state without
+recreating the service; an already-running service requires explicit init.
+Cassandra's `init: {schema: idstore|public-api, source: /absolute/directory}` uses the
+Public API extra's bounded additive CQL subset and ordered presets, described in
+`extras/agent-public-api-runtime/SETUP.md`. No implicit checkout reads. Protected
+snapshots and volume-bound receipts precede DDL; retries verify existing definitions.
+Changed hashes after initialization began refuse. Removing init retains data/receipt;
+purge removes both. No arbitrary migrations or agent-triggered initialization.

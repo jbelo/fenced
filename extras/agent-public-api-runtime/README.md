@@ -9,11 +9,12 @@ the base `go-agent` image directly and uses the host's build tools.
 Follow the [local host setup guide](SETUP.md) to set local test credentials,
 prepare Cassandra and certificates, build, and run.
 
-This extra owns `cassandra-init-idstore` and `cassandra-init-public-api`, which
-apply schemas from `PUBLIC_API_SOURCE` to an existing Cassandra container.
-The Cassandra extra itself only manages the database lifecycle and readiness.
+This extra owns the optional Cassandra schema presets `idstore` and `public-api`.
+The host snapshots an explicit protected schema directory at `fenced create`;
+Cassandra initializes from that snapshot after readiness. See [setup](SETUP.md).
+Legacy `cassandra-init-*` Make targets now refuse without touching resources.
 
-generated manifest session guidance installs the [public-api-run skill](skills/public-api-run/SKILL.md)
+Generated manifest guidance projects the [public-api-run skill](skills/public-api-run/SKILL.md)
 at `$HOME/.agents/skills/public-api-run/SKILL.md` in the agent home. The agent can
 use it to launch the prepared JAR, keep output in tmux, and check the HTTP listener.
 When explicitly requested, it can also prepare ignored local runtime configuration
@@ -58,11 +59,11 @@ are not replaced.
 
 ## Run in an agent shell
 
-Launch the usual shared story folder with `--image go-agent-java`.
+Select `go-agent-java` in the manifest and launch the selected environment.
 For example:
 
 ```sh
-run-shell --image go-agent-java --workspace-root /path/to/story
+fenced shell --env E
 ```
 
 Inside the shell, after supplying a suitable runtime configuration:
@@ -84,7 +85,7 @@ The JAR persists in the shared checkout. No extra volume, dependency download
 access, Docker socket or automatic service lifecycle is required by this extra.
 Runtime calls to external services still require an explicitly permitted route.
 
-generated manifest session guidance refreshes the runtime image awareness in agent home.
+New manifest sessions receive the selected runtime guidance read-only.
 Host build/provisioning instructions stay in this README and `SETUP.md`.
 
 ## Generated manifest guidance

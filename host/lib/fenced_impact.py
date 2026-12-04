@@ -50,6 +50,10 @@ def changes(old, new):
         if a==b:continue
         action='create' if a is None else 'remove-retain-data' if b is None else 'recreate'
         if a and b and {k:v for k,v in a.items() if k!='start'}=={k:v for k,v in b.items() if k!='start'}:action='schedule'
+        import fenced_model as model
+        in_place=set(model.catalog().get(key,{}).get('reconciliation',{}).get('in_place',[]))
+        if a and b and in_place and {k for k in a.keys()|b.keys() if a.get(k)!=b.get(k)} <= in_place|{'start'}:
+            action='initialize' if any(a.get(k)!=b.get(k) for k in in_place) else 'schedule'
         if a and b and a['mode']!=b['mode']:action='new-environment'
         import fenced_model as model
         supported = model.catalog().get(key, {}).get('reconciliation', {}).get('online', False)

@@ -135,7 +135,8 @@ def catalog():
         if 'recreate_warning' in item: string(item['recreate_warning'])
         if 'reconciliation' in item:
             r = item['reconciliation']
-            fields(r, ('online', 'compatibility'))
+            fields(r, ('online', 'compatibility'), ('in_place',))
+            strings(r.get('in_place', []))
             require(type(r['online']) is bool and type(r['compatibility']) is dict, 'invalid reconciliation descriptor')
             for field, effect in r['compatibility'].items():
                 name(field)
@@ -147,7 +148,7 @@ def catalog():
         require(type(item['data']) is bool and type(item['versioned']) is bool, 'invalid capability descriptor')
         require(type(item.get('options', {})) is dict, 'capability options must be a mapping')
         for option, kind in item.get('options', {}).items():
-            name(option); require(kind == 'boolean' and option not in ('mode', 'image', 'version', 'start'), 'invalid capability option')
+            name(option); require(kind in ('boolean', 'service-init') and option not in ('mode', 'image', 'version', 'start'), 'invalid capability option')
         if 'service' in item:
             from fenced_managed_services import validate_descriptor
             validate_descriptor(item)
@@ -260,8 +261,14 @@ def normalize(value, filename, writable=(), descriptors=None, snapshot=False, in
         fields(config, keys, tuple(desc.get('options', {})) + (('start',) if config['mode'] == 'managed' else ()))
         for option in desc.get('options', {}):
             if option in config:
-                require(type(config[option]) is bool, option + ' must be boolean')
-                if not config[option]: del config[option]
+                if desc['options'][option]=='service-init':
+                    fields(config[option], ('schema','source'))
+                    name(config[option]['schema']); string(config[option]['source'])
+                    require(Path(config[option]['source']).is_absolute() and '..' not in Path(config[option]['source']).parts,
+                            'schema source must be an absolute operator path')
+                else:
+                    require(type(config[option]) is bool, option + ' must be boolean')
+                    if not config[option]: del config[option]
         if 'start' in config:
             require(config['start'] in ('with-environment', 'on-demand'), 'start must be with-environment or on-demand')
             if config['start'] == 'with-environment': del config['start']

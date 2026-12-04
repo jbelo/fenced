@@ -13,7 +13,7 @@ import fenced_state as state
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('action', choices=['start', 'stop', 'status'])
+    p.add_argument('action', choices=['start', 'stop', 'status', 'init'])
     p.add_argument('service', nargs='?')
     group = p.add_mutually_exclusive_group(); group.add_argument('--env'); group.add_argument('--manifest')
     args = p.parse_intermixed_args()

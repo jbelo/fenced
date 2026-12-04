@@ -76,7 +76,14 @@
   "reconciliation": {
     "online": true,
     "compatibility": {
-      "start": "none"
-    }
+      "start": "none",
+      "init": "none"
+    },
+    "in_place": [
+      "init"
+    ]
+  },
+  "options": {
+    "init": "service-init"
   }
 }

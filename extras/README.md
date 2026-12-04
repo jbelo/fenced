@@ -10,7 +10,7 @@ Extras that build an image use a plain `Dockerfile` in their directory.
 
 For use inside an agent container, start with the [extras overview](AGENT.md),
 then read the relevant installed skill for connection and usage instructions.
-`make install-agent-context` copies the files explicitly listed in
+generated manifest session guidance copies the files explicitly listed in
 `extras/agent-docs.list` to `$HOME/.go-agent-harness/extras/` in the agent home
 volume. This bundle contains only agent-facing connection, client configuration,
 and diagnostic guidance. Host-facing READMEs and service configuration templates

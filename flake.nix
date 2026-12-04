@@ -81,6 +81,8 @@
                 install -m 0644 ${./host/lib/fenced_live.py} "$out/lib/fenced_live.py"
                 install -m 0644 ${./host/lib/fenced_pools.py} "$out/lib/fenced_pools.py"
                 install -m 0644 ${./host/lib/fenced_managed_services.py} "$out/lib/fenced_managed_services.py"
+                install -m 0644 ${./host/lib/fenced_service_init.py} "$out/lib/fenced_service_init.py"
+                install -m 0644 ${./extras/agent-public-api-runtime/schema.py} "$out/lib/host-extras/public-api-schema.py"
                 install -m 0644 ${./host/lib/fenced_environment.py} "$out/lib/fenced_environment.py"
                 ${lib.concatMapStrings (dir: if builtins.pathExists (dir + "/host-profile.json") then "install -m 0644 ${dir}/host-profile.json $out/lib/host-extras/${builtins.baseNameOf dir}.json\n" else "") extraDirs}
                 ${lib.concatMapStrings (dir: if builtins.pathExists (dir + "/host-profile.py") then "install -m 0644 ${dir}/host-profile.py $out/lib/host-extras/${builtins.baseNameOf dir}.py\n" else "") extraDirs}

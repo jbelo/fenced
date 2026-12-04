@@ -1,0 +1,104 @@
+"""Synthetic schemas only; never read the owner's application checkout."""
+import copy,importlib.util,json,unittest
+from pathlib import Path
+from unittest.mock import patch
+import test_environment as fixture
+from test_managed_services import ServiceDocker
+import fenced_environment as e
+import fenced_model as m
+import fenced_observe as o
+ROOT=Path(__file__).resolve().parents[2]
+spec=importlib.util.spec_from_file_location('public_api_schema',ROOT/'extras/agent-public-api-runtime/schema.py')
+schema=importlib.util.module_from_spec(spec);spec.loader.exec_module(schema)
+CQL="CREATE KEYSPACE IF NOT EXISTS idstore WITH replication = {'class':'SimpleStrategy','replication_factor':1}; USE idstore; CREATE TABLE IF NOT EXISTS things (id text PRIMARY KEY, value text);"
+
+class SchemaDocker(ServiceDocker):
+    def __init__(self):super().__init__();self.schema={};self.ddl=[];self.fail=False
+    def call(self,kind,action,*args,**kw):
+        cql=kw.get('input','').strip()
+        if action=='exec' and 'cqlsh' in args and cql:
+            self.calls.append((kind,action,*args))
+            if cql.startswith('CREATE'):
+                for item in schema.compile({'synthetic':cql}):
+                    self.schema[(item['kind'],item['keyspace'],item.get('name'))]=item;self.ddl.append(cql)
+                if self.fail:self.fail=False;raise o.InspectionError('crash after DDL')
+                return ''
+            import re
+            ks=re.search("keyspace_name = '([^']+)'",cql)[1];values=[]
+            if 'system_schema.keyspaces' in cql:
+                item=self.schema.get(('keyspace',ks,None))
+                if item:values=[{k:item[k] for k in ('replication','durable_writes')}]
+            elif 'system_schema.columns' in cql:
+                name=re.search("table_name = '([^']+)'",cql)[1];item=self.schema.get(('table',ks,name))
+                if item:values=item['columns']
+            return '\n'.join(json.dumps(v) for v in values)+'\n('+str(len(values))+' rows)'
+        return super().call(kind,action,*args,**kw)
+
+class InitTests(unittest.TestCase):
+    instance=fixture.EnvironmentTests.instance
+    def setUp(self):
+        fixture.EnvironmentTests.setUp(self);self.docker=SchemaDocker()
+        self.source=self.root/'synthetic';self.source.mkdir(mode=0o700)
+        (self.source/'idstore.cql').write_text(CQL)
+        self.manifest['capabilities']={'cassandra':{'mode':'managed','init':{'schema':'idstore','source':str(self.source)}}}
+        self.path.write_text(json.dumps(self.manifest))
+    def execute(self,method,**kw):
+        env=self.instance()
+        with env.locked(creating=method=='create',teardown=method in ('delete','stop')):return getattr(env,method)(**kw)
+    def test_create_snapshots_start_initializes_repeat_and_drift_refuses(self):
+        self.execute('create');self.assertEqual(self.docker.ddl,[])
+        self.execute('start');self.assertEqual(len(self.docker.ddl),2)
+        self.execute('start');self.execute('service',action='init',key='cassandra');self.assertEqual(len(self.docker.ddl),2)
+        (self.source/'idstore.cql').write_text(CQL+'\n-- changed source hash')
+        before=len(self.docker.calls)
+        with self.assertRaisesRegex(e.Conflict,'hash changed'):self.execute('create')
+        self.assertEqual(before,len(self.docker.calls))
+    def test_partial_failure_is_retryable_and_session_never_initializes(self):
+        self.execute('create');self.docker.fail=True
+        with self.assertRaises(o.InspectionError):self.execute('start')
+        count=len(self.docker.ddl)
+        env=self.instance()
+        with env.locked():
+            env.preflight()
+            with self.assertRaisesRegex(e.Conflict,'initialization pending'):env.adapters['cassandra'].ready()
+        self.assertEqual(count,len(self.docker.ddl))
+        self.execute('start');self.assertEqual(len(self.docker.ddl),2)
+    def test_on_demand_and_init_only_edit_preserve_container(self):
+        config=self.manifest['capabilities']['cassandra'];config.pop('init');config['start']='on-demand';self.path.write_text(json.dumps(self.manifest))
+        self.execute('create');self.execute('start')
+        cid=self.docker.objects['container',m.resource_name('dev','cassandra')]['Id']
+        config['init']={'schema':'idstore','source':str(self.source)};self.path.write_text(json.dumps(self.manifest));self.execute('create')
+        self.assertEqual(self.docker.objects['container',m.resource_name('dev','cassandra')]['Id'],cid)
+        self.assertEqual(self.docker.ddl,[])
+        self.execute('service',action='start',key='cassandra');self.assertEqual(len(self.docker.ddl),2)
+    def test_source_disappearing_after_create_does_not_affect_start(self):
+        self.execute('create');(self.source/'idstore.cql').unlink();self.execute('start')
+        self.assertEqual(len(self.docker.ddl),2)
+    def test_unowned_container_and_nonadditive_bundle_refuse_before_effects(self):
+        (self.source/'idstore.cql').write_text(CQL+' DROP KEYSPACE idstore;')
+        with self.assertRaises(ValueError):self.execute('create')
+        self.assertEqual(self.docker.calls,[])
+        (self.source/'idstore.cql').write_text(CQL);self.execute('create')
+        self.docker.objects['container',m.resource_name('dev','cassandra')]['Config']['Labels']={}
+        with self.assertRaises(e.Conflict):self.execute('start')
+        self.assertEqual(self.docker.ddl,[])
+    def test_missing_and_incompatible_schema_never_become_success(self):
+        self.execute('create');self.execute('start')
+        self.docker.schema[('table','idstore','things')]['columns'][0]['type']='int'
+        with self.assertRaisesRegex(e.Conflict,'differs'):self.execute('service',action='init',key='cassandra')
+        self.docker.schema.pop(('table','idstore','things'))
+        with self.assertRaisesRegex(e.Conflict,'disappeared'):self.execute('service',action='init',key='cassandra')
+        self.assertEqual(len(self.docker.ddl),2)
+    def test_symlink_writable_overlap_and_snapshot_tampering(self):
+        source=self.source/'idstore.cql';source.unlink();source.symlink_to(self.path)
+        with self.assertRaises(m.Error):self.execute('create')
+        source.unlink();source.write_text(CQL);self.execute('create')
+        p=self.instance().directory/'cassandra-init.json';v=json.loads(p.read_text());v['program'][0]['cql']='DROP KEYSPACE idstore;';e.atomic(p,v)
+        with self.assertRaisesRegex(e.Conflict,'program changed'):self.execute('start')
+        self.assertEqual(self.docker.ddl,[])
+    def test_parser_handles_comments_composite_keys_indexes_and_rejects_migrations(self):
+        sql=CQL+" CREATE TABLE idstore.composite (a text, b int, c timestamp, v frozen<map<text,int>>, PRIMARY KEY ((a,b),c)) WITH CLUSTERING ORDER BY (c DESC); CREATE INDEX things_value ON idstore.things (value);"
+        program=schema.compile({'test':sql});self.assertEqual(len(program),4)
+        self.assertEqual(program[2]['columns'][2]['clustering_order'],'desc')
+        for bad in ['TRUNCATE idstore.things;','ALTER TABLE idstore.things ADD x text;','INSERT INTO t (a) VALUES (1);']:
+            with self.assertRaises(ValueError):schema.compile({'test':sql+bad})

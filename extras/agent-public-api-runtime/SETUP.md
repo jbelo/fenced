@@ -5,17 +5,42 @@ Clojure CLI, Git, Make, OpenSSL, and configured Maven/Git dependency access.
 
 ## 1. Prepare Cassandra
 
-From fenced, using the **host path** to your checkout:
+Declare an optional schema bundle on the managed service:
 
-```sh
-export PUBLIC_API_SOURCE=/path/to/story/public-api
-make -f extras/cassandra/Makefile cassandra-up
-make -f extras/agent-public-api-runtime/Makefile cassandra-init-public-api \
-  PUBLIC_API_SOURCE="$PUBLIC_API_SOURCE"
+```yaml
+capabilities:
+  cassandra:
+    mode: managed
+    init:
+      schema: public-api # or idstore
+      source: /absolute/protected/schema-bundle
 ```
 
-Schema initialization creates missing objects and preserves existing data;
-schema changes require separate migrations.
+The source directory directly contains `idstore.cql`; `public-api` additionally
+requires `dnsstore.cql`, `jobstore.cql`, `quotastore.cql`, `resourcelockstore.cql`,
+`resourcelockstore-v2.cql`, `bucketstore.cql`, `inventorystore.cql`, `eventstore.cql`
+and `authstore.cql`, in that order. Export the desired revision's `doc/*.cql` files
+there yourself. Fenced never finds an application checkout implicitly. The source
+must be operator-owned, without symlinks or agent-writable overlap (64 KiB/file,
+128 KiB total). `fenced create --env E` validates and snapshots it into protected
+state. `fenced start --env E` initializes after Cassandra readiness; on-demand
+services initialize on explicit `fenced service start cassandra --env E`.
+
+The supported additive subset is CREATE KEYSPACE, CREATE TABLE, named CREATE INDEX
+and USE, with lower-case unquoted identifiers. Tables support composite keys,
+collection types and CLUSTERING ORDER. Other table options, UDT declarations,
+arbitrary ALTER/DML, DROP and TRUNCATE refuse before execution. CREATE statements
+are normalized to IF NOT EXISTS (including bucketstore). Existing replication,
+columns, keys, types and indexes must match; this is not a migration engine.
+
+A receipt binds the bundle hash to the private data volume. Partial failures are
+retryable with `fenced service init cassandra --env E`; repeat runs verify schema
+without replaying DDL. Adding init to a running service prepares its snapshot but
+requires this explicit command. Agent sessions never initialize. A different hash
+once initialization began refuses, including comment-only source changes. Removing
+the option does not drop data or clear the receipt; purge clears both. No automatic
+reset or schema migration is performed. Keep the protected source available for
+future create operations; start/retry use the snapshot.
 
 ## 2. Use supplied credentials and seed only when authorized
 
@@ -74,8 +99,8 @@ The build produces `modules/backend/target/public-api.jar`.
 Prepare `.local/config.edn` using the checkout's full application configuration,
 preserving its Aero includes and references. Set:
 
-- `[:cassandra :contact-points]` to `["go-agent-cassandra"]`.
-- `[:client :kms :server]` to `"http://go-agent-kms-gva2:8080"`.
+- `[:cassandra :contact-points]` to `["cassandra"]`.
+- `[:client :kms :server]` to `the address of your native session KMS process`.
 - TLS paths to `config/tls/ca.pem`, `config/tls/cert.pem`, and `config/tls/key.pk8`.
 - Other required clients to local services/test doubles; remove remote defaults
   through the application's supported configuration.
@@ -90,7 +115,7 @@ The complete runtime config remains application-specific.
 Launch from the host:
 
 ```sh
-run-shell --image go-agent-all --workspace-root /path/to/story
+fenced shell --env E
 ```
 
 Inside the agent, ask it to use the `public-api-run` skill, or run:

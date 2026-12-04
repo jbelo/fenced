@@ -72,7 +72,7 @@ private keys, or database files into the documentation bundle.
   recognize and report missing prerequisites.
 - Separate service data volumes from agent-home state. Document shutdown and
   destructive cleanup only in the host-facing reference.
-- Lifecycle Make targets run on the host from the fenced checkout. Agents
+- Manifest lifecycle commands run on the host. Retired Make targets fail with guidance. Agents
   normally lack Docker daemon access. Documentation changes alone do not
   authorize starting or reconfiguring existing services.
 
@@ -85,20 +85,10 @@ failures, repeat initialization where supported, network access, and persistence
 across container recreation with isolated test resources. Documentation-only
 changes need no service deployment or image rebuild.
 
-After modifying bundled references, refresh the configured agent home when
-Docker is available and the task permits updating it:
-
-```sh
-make install-agent-context
-```
-
-`make init-volumes` also invokes this target. The generated copies are replaced
-on refresh; edit repository sources, not installed copies. Verify the installed
-files match their sources and are readable by the agent UID. If installation
-cannot run, report that only sources were updated and give the refresh command.
-
-When removing or renaming references or skills, update the active manifests.
-Refresh does not remove older installed files; report any manual cleanup needed
-for existing homes. Do not maintain historical retirement manifests.
-Scan the active bundle for accidentally included host setup commands. Report
-the changes, validation, and whether installed context was refreshed.
+After modifying bundled references, validate generated guidance using a synthetic home
+and selected manifest skills. New sessions project immutable read-only bundles;
+there is no Make refresh/install step and owner homes must not be rewritten.
+When removing or renaming references or skills, update the active descriptors and
+registries. Imported legacy copies are shadowed by session overlays, not deleted.
+Scan the active bundle for accidentally included host setup commands. Report the
+changes and validation; installation is a separate owner gate.

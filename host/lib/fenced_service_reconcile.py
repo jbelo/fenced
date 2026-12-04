@@ -111,7 +111,7 @@ def begin(env, consent):
             getattr(env.adapters[key], 'verify_tools', lambda: None)()
     current = {r['role']:r for r in env.record['resources']}
     steps = []
-    scheduling={e['components'][0] for e in impact.changes(source,target) if e['action']=='schedule'}
+    scheduling={e['components'][0] for e in impact.changes(source,target) if e['action'] in ('schedule','initialize')}
     for key in changed:
         if key in scheduling: continue
         if key in current:
@@ -210,7 +210,12 @@ def run(env, consent=False, credentials=None, teardown=False):
             if v['running'][key]:
                 adapter.attach(); getattr(adapter,'validate_start',lambda:None)()
                 if not raw['State']['Running']: env.docker.call('container','start',resource['id'])
-                adapter.ready()
+                init_only=any(e['components']==[key] and e['action']=='initialize' for e in impact.changes(source,target))
+                if init_only and raw['State']['Running']:
+                    getattr(adapter,'transport_ready',adapter.ready)()
+                else:
+                    getattr(adapter,'initialize_service',lambda:None)()
+                    adapter.ready()
             elif teardown and raw['State']['Running']:
                 env.docker.call('container','stop','--time','30',resource['id'])
         # Per-component applied projection. Retained descriptors preserve data

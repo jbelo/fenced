@@ -92,7 +92,8 @@ class Adapter:
     def replacement_roles(self):
         if not self.env.record: return set()
         old = self.env.record['manifest']['capabilities'].get(self.key)
-        return {self.key} if old and old != self.config() else set()
+        ignored=set(self.descriptor.get('reconciliation',{}).get('in_place',[]))
+        return {self.key} if old and {k:v for k,v in old.items() if k not in ignored}!={k:v for k,v in self.config().items() if k not in ignored} else set()
     def network_options(self, role): return []
     def attach(self): pass
     def detach(self): pass

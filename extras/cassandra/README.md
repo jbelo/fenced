@@ -46,3 +46,9 @@ configuration compatibility is breaking for sessions granted the capability:
 exit those sessions or explicitly use `create --sessions` to stop only that cohort.
 Start-policy changes do not replace the container. Removal retains private data
 and identity until purge; re-add keeps existing version/migration restrictions.
+
+## Optional initialization
+
+`capabilities.cassandra.init` selects a protected Public API schema snapshot. See
+[the host setup contract](../agent-public-api-runtime/SETUP.md). Without this option,
+Cassandra starts empty and Fenced never initializes application schemas.

@@ -22,7 +22,7 @@ Usage: fenced COMMAND [ARGS...]
   shell [--env NAME]     Agent session (--story PATH, --require-service NAME)
   stop --env NAME [--sessions]  Stop services; explicit opt-in to terminate sessions
   delete --env NAME [--sessions] [--purge]  Retain private data unless purge is explicit
-  service start|stop|status --env NAME [SERVICE]  Host-only service control
+  service start|stop|status|init --env NAME [SERVICE]  Host-only service control
   pool create|list|remove  Explicit shared cache pools
   model plan|validate    Inspect YAML (plan --live observes Docker)
   plan|validate --env NAME  Plan summary (--json for full plan) or validate

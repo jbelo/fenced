@@ -327,6 +327,8 @@ class Environment:
             setup=fenced_home_setup.receipt(self)
             require((setup and setup["mode"]=="import") or (self.snapshot["operation"] or {}).get("home_setup")=="import", "--for-import requires a new empty home; existing homes are unchanged")
         self.preflight()
+        for key in self.manifest['capabilities']:
+            getattr(self.adapters[key], 'validate_create', lambda: None)()
         if self.record:
             require(not any(c['class']=='new-environment-required' for c in m.changes(self.record['manifest'],self.manifest)),
                     'identity-breaking manifest change; create a new environment')
@@ -591,10 +593,12 @@ class Environment:
     def on_demand(self, key):
         return self.manifest['capabilities'].get(key, {}).get('start') == 'on-demand'
 
-    def ready(self):
+    def ready(self, initialize=False):
         self.check_config()
         for key in self.manifest['capabilities']:
-            if not self.on_demand(key): self.adapters[key].ready()
+            if not self.on_demand(key):
+                if initialize: getattr(self.adapters[key], 'initialize_service', lambda: None)()
+                self.adapters[key].ready()
         if self.manifest['egress']['mode'] == 'proxy':
             proxy = self.resource('egress')
             raw = self.docker.inspect('container', [proxy['name']])[0]
@@ -638,7 +642,7 @@ class Environment:
         for r in observed['resources']:
             if r['kind'] == 'container' and r['status'] != 'running' and not self.on_demand(r['role']):
                 self.docker.call('container', 'start', r['id'])
-        self.ready()
+        self.ready(initialize=True)
         self.marker(True)
         return {'name': self.name, 'started': True}
 
@@ -876,13 +880,20 @@ class Environment:
                 require(self.snapshot['runtime'] and self.snapshot['runtime']['started'], 'environment is not started; run fenced start first')
             r = next((r for r in observed['resources'] if r['role'] == key and r['kind'] == 'container'), None)
             require(r is not None, 'service resource missing; run create/recovery first')
+            if action == 'init':
+                require(r['status']=='running', 'service is stopped; start it explicitly first')
+                require(hasattr(self.adapters[key], 'initialize_service'), 'service has no initialization hook')
+                self.adapters[key].initialize_service(); self.adapters[key].ready()
+                return {'name':self.name,'service':key,'status':'initialized'}
             if action == 'stop':
                 if r['status'] == 'running': self.docker.call('container', 'stop', '--time', '10', r['id'])
                 return {'name': self.name, 'service': key, 'status': 'stopped'}
             self.adapters[key].attach()
             getattr(self.adapters[key], 'validate_start', lambda: None)()
             if r['status'] != 'running': self.docker.call('container', 'start', r['id'])
-            try: self.adapters[key].ready()
+            try:
+                getattr(self.adapters[key], 'initialize_service', lambda: None)()
+                self.adapters[key].ready()
             except (Conflict, m.Error) as exc:
                 raise observer.InspectionError(key + ': readiness failed; inspect service logs') from exc
             return {'name': self.name, 'service': key, 'status': 'ready'}
