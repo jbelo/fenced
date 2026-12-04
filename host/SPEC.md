@@ -1850,10 +1850,14 @@ startup rules must source /etc/profile.d for this contract.
 and future-session templates. Slice 2 implements managed service settings/add/remove
 and exact affected-session consent. Proxy mode/image transitions and unsupported
 external adapter transitions remain stopped-only; plan reports those boundaries.
-First FoundationDB addition to an auto-IPAM internal network still requires stopped
-network preparation (scope exception awaiting owner decision); existing FoundationDB
-settings and retained re-adds use service-only reconciliation. No shared network is
-replaced beneath running services or sessions.
+First FoundationDB addition to an environment without it remains stopped-only when
+shared network preparation is required; plan/error direct the operator to stop first.
+This boundary is accepted by the owner (2026-12-04). Existing FoundationDB settings
+and retained re-adds use service-only reconciliation. No shared network is replaced
+beneath running services or sessions. The future fix is tracked in workspace ticket
+`tickets/2026-12-04-foundationdb-coordinators-by-hostname.md`: hostname coordinators
+were verified to survive IP changes on 7.3.68; their adoption and migration are separate
+work, outside slice 2.
 
 Slice 1 wire additions: offline/live `plan.impact[]` contains `field`, `components`,
 `action`, `session_impact` (`none`, `stale`, `breaking`), `stop_required` and `reason`.
