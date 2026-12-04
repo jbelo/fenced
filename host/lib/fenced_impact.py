@@ -13,6 +13,18 @@ def additive(old, new):
             {(v['host'],v['port']) for v in old['tcp']} <= {(v['host'],v['port']) for v in new['tcp']})
 
 
+def capability_impact(key, old, new):
+    """Packaged adapter declarations; unrecognized fields never imply compatibility."""
+    import fenced_model as model
+    declaration = model.catalog().get(key, {}).get('reconciliation', {})
+    if old is None: return 'stale'
+    if new is None: return 'breaking'
+    rank = {'none': 0, 'stale': 1, 'breaking': 2}
+    values = [declaration.get('compatibility', {}).get(field, 'breaking')
+              for field in old.keys() | new.keys() if old.get(field) != new.get(field)]
+    return max(values, key=rank.get, default='none')
+
+
 def changes(old, new):
     if old is None:
         return [dict(field='*', components=['environment'], action='create', session_impact='none', stop_required=False, reason='')]
@@ -37,9 +49,13 @@ def changes(old, new):
         a,b=old['capabilities'].get(key),new['capabilities'].get(key)
         if a==b:continue
         action='create' if a is None else 'remove-retain-data' if b is None else 'recreate'
+        if a and b and {k:v for k,v in a.items() if k!='start'}=={k:v for k,v in b.items() if k!='start'}:action='schedule'
         if a and b and a['mode']!=b['mode']:action='new-environment'
-        add('capabilities.'+key,[key],action,'stale' if a is None else 'breaking',True,
-            'Capability reconciliation is slice 2; stop environment and sessions first. Unknown compatibility is breaking.')
+        import fenced_model as model
+        supported = model.catalog().get(key, {}).get('reconciliation', {}).get('online', False)
+        add('capabilities.'+key,[key],action,capability_impact(key,a,b),not supported or action=='new-environment',
+            'Reconcile only this service; persistent data and identity retained. Unknown compatibility is breaking.' if supported else
+            'Adapter requires stopped reconciliation; no online external binding/interface change is assumed.')
     return result
 
 
@@ -59,8 +75,10 @@ def session_report(launch, target, effects):
     before=launch['template'];old_grants=launch.get('writable_grants',before['workspace']['writable']);new_grants=target['workspace']['writable']
     retained=[v for v in old_grants if not any(v==n or v.startswith(n+'/') for n in new_grants)]
     endpoint='http://fenced-proxy:3128' if target['egress']['mode']=='proxy' else None
-    breaking=launch.get('egress_endpoint')!=endpoint or before['workspace']['root']!=target['workspace']['root'] or any(e['action']=='new-environment' for e in effects) or any(k not in target['capabilities'] or v!=target['capabilities'][k] for k,v in before['capabilities'].items())
-    stale=before!=template(target)
+    breaking=launch.get('egress_endpoint')!=endpoint or before['workspace']['root']!=target['workspace']['root'] or any(e['action']=='new-environment' for e in effects) or any(capability_impact(k,v,target['capabilities'].get(k))=='breaking' for k,v in before['capabilities'].items())
+    comparable=dict(before, capabilities=target['capabilities'])
+    cap_stale=any(capability_impact(k,before['capabilities'].get(k),target['capabilities'].get(k))=='stale' for k in before['capabilities'].keys() | target['capabilities'].keys())
+    stale=comparable!=template(target) or cap_stale
     return dict(impact='breaking' if breaking else 'stale' if stale else 'none',
                 reason='Changed endpoint, identity or granted capability; compatibility unknown.' if breaking else 'Session keeps launch-time template.' if stale else '',retained_writable=retained)
 

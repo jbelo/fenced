@@ -112,15 +112,15 @@ class OnlineTests(unittest.TestCase):
                 self.assertTrue(hit);self.execute('create')
                 self.assertEqual(self.active_policy,r.policy(self.manifest));self.assert_sessions_unchanged()
 
-    def test_slice_two_changes_keep_stop_requirement(self):
-        self.setup_proxy();self.manifest['capabilities']={'openbao':{'mode':'managed'}};self.edit_manifest()
+    def test_gateway_changes_keep_stop_requirement(self):
+        self.setup_proxy()
         env=self.instance()
         with env.locked():
-            effects=impact.changes(env.record['manifest'],env.manifest)
-            self.assertTrue(effects[0]['stop_required']);self.assertIn('slice 2',effects[0]['reason'])
-        before=len(self.docker.calls)
-        with self.assertRaisesRegex(e.Conflict,'stop'):self.execute('create')
-        self.assertEqual(before,len(self.docker.calls));self.assert_sessions_unchanged()
+            target=copy.deepcopy(env.manifest)
+            target['capabilities']['gateway']={'mode':'external','endpoint':'http://agent-gateway:8080'}
+            effects=impact.changes(env.record['manifest'],target)
+            self.assertTrue(effects[0]['stop_required']);self.assertIn('stopped',effects[0]['reason'])
+        self.assert_sessions_unchanged()
 
     def test_publication_tamper_after_crash_is_repaired_only_behind_fence(self):
         self.setup_proxy();self.edit(True)

@@ -70,10 +70,12 @@ class OpenBaoTLSTests(fixtures.EnvironmentTests):
         with env.locked():
             with patch.object(env.adapters['openbao'],'expires',return_value=True):
                 with self.assertRaisesRegex(e.Conflict,'expired'):env.start()
-    def test_mode_change_requires_stop_and_option_is_boolean(self):
+    def test_tls_change_reconciles_service_and_option_is_boolean(self):
         self.execute('create');self.execute('start')
         self.manifest['capabilities']['openbao']['tls']=False;self.path.write_text(json.dumps(self.manifest))
-        with self.assertRaisesRegex(e.Conflict,'stop'):self.execute('create')
+        old=self.docker.objects['container',m.resource_name('dev','openbao')]['Id']
+        self.execute('create')
+        self.assertNotEqual(old,self.docker.objects['container',m.resource_name('dev','openbao')]['Id'])
         self.manifest['capabilities']['openbao']['tls']='true';self.path.write_text(json.dumps(self.manifest))
         with self.assertRaisesRegex(m.Error,'boolean'):self.instance()
     def test_session_alias_bypass_and_collision(self):

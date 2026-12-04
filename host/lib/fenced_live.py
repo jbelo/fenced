@@ -85,12 +85,30 @@ def plan(filename, writable=(), pool_directory=None, session=None, docker=None):
             inner['changes'].append(dict(field='proxy.policy_layout',**{'class':'in-place'}))
             if stopped:warnings=[w for w in warnings if w not in legacy]
             elif rule_edit:conflicts.extend(legacy)
+        if inner and snapshot['record'] and snapshot['record']['manifest']['capabilities'] != manifest['capabilities']:
+            # Packaged replacement-role hooks only read protected metadata. Do not
+            # preflight, resolve images or execute any lifecycle/helper operation.
+            from fenced_environment import Environment
+            from fenced_service_reconcile import network_blockers
+            candidate = Environment(filename, docker)
+            candidate.snapshot = snapshot
+            for message in network_blockers(candidate):
+                key = message.split(':', 1)[0]
+                for item in inner['impact']:
+                    if item['field'] == 'capabilities.'+key:
+                        item['stop_required'] = True; item['reason'] = message
         result = {'version': 1, 'name': filename.stem, 'runtime': runtime, 'complete': True,
                   'observations': observed, 'plan': inner, 'sessions': sessions,
                   'pending_operation': snapshot['operation'], 'readiness': 'not-assessed', 'guidance': guidance,
                   'warnings': warnings, 'conflicts': sorted(set(conflicts)), 'executable': False}
         from fenced_launch import reports
         result['session_impact'] = reports(directory, roots, sessions, manifest, inner['impact'] if inner else [])
+        result['service_cohorts'] = []
+        if snapshot['record']:
+            from types import SimpleNamespace
+            from fenced_service_reconcile import cohorts
+            result['service_cohorts'] = cohorts(SimpleNamespace(directory=directory, roots=roots), sessions,
+                                               snapshot['record']['manifest'], manifest)
         code = 3 if result['conflicts'] or (inner and inner['requires_new_environment']) else 0
     return result, code
 
@@ -115,13 +133,16 @@ def summary(result):
     elif plan and state_name == 'retained':
         actions.append('run create to reuse retained resources before start or shell')
     elif changes and not result.get('conflicts'):
-        actions.append('run create to apply affected components; existing sessions continue')
+        breaking=[s['name'] for s in result.get('service_cohorts',[]) if s['impact']=='breaking']
+        actions.append('exit breaking sessions or run create --sessions: '+', '.join(breaking) if breaking else 'run create to apply affected components; existing sessions continue')
         if all(c['class']=='new-sessions-only' for c in changes):actions.append('new sessions only; old launch grants remain until exit')
     actions.extend('warning: ' + w for w in result.get('warnings', []))
     for item in (plan or {}).get('impact', []):
         actions.append(item['field'] + ': ' + item['action'] + ' [' + ','.join(item['components']) + ']; sessions ' + item['session_impact'] + ('; '+item['reason'] if item.get('reason') else ''))
     for item in result.get('session_impact', []):
         if item['impact'] != 'none': actions.append(item['name'] + ': ' + item['impact'] + '; retained writable grants=' + str(item['retained_writable']))
+    for item in result.get('service_cohorts', []):
+        actions.append(item['name']+': services '+item['impact']+' ['+', '.join(item['components'])+']')
     skills = result.get('guidance', {}).get('skills', [])
     return '\n'.join([
         '- ' + result['name'] + ' [' + state_name + ']: ' + (change_text or ('no manifest changes' if plan else 'plan unavailable')),

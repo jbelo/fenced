@@ -126,4 +126,19 @@ class FoundationDBTests(unittest.TestCase):
         self.manifest['image']['tools']=['fdbcli:7.3.69','libfdb_c:7.3.69'];self.edit_manifest()
         with self.assertRaisesRegex(e.Conflict,'migration'):self.execute('create')
 
+    def test_retained_readd_projection_crash_keeps_valid_tool_contract(self):
+        self.configure();self.execute('create');self.execute('start');self.execute('stop')
+        config=self.manifest['capabilities'].pop('foundationdb');self.manifest['image']['tools']=[];self.edit_manifest();self.execute('create')
+        self.manifest['capabilities']['foundationdb']=config
+        self.manifest['image']['tools']=['fdbcli:7.3.68','libfdb_c:7.3.68'];self.edit_manifest()
+        save=e.Environment.save;hit=[]
+        def fail(env,key,value):
+            save(env,key,value)
+            if key=='record' and 'foundationdb' in value['manifest']['capabilities'] and not hit:
+                hit.append(True);raise o.InspectionError('projection crash')
+        with patch.object(e.Environment,'save',fail):
+            with self.assertRaises(o.InspectionError):self.execute('create')
+        self.assertTrue(hit)
+        self.execute('create');self.execute('start');self.assertEqual(self.configures,1)
+
 if __name__=='__main__':unittest.main()

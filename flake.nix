@@ -62,6 +62,7 @@
                 install -m 0644 ${./host/lib/fenced_impact.py} "$out/lib/fenced_impact.py"
                 install -m 0644 ${./host/lib/fenced_launch.py} "$out/lib/fenced_launch.py"
                 install -m 0644 ${./host/lib/fenced_reconcile.py} "$out/lib/fenced_reconcile.py"
+                install -m 0644 ${./host/lib/fenced_service_reconcile.py} "$out/lib/fenced_service_reconcile.py"
                 install -m 0644 ${./host/lib/fenced_home_import.py} "$out/lib/fenced_home_import.py"
                 install -m 0644 ${./host/lib/fenced_guidance.py} "$out/lib/fenced_guidance.py"
                 mkdir -p "$out/lib/guidance-extras"

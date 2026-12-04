@@ -45,7 +45,7 @@ def main(argv=None):
         model.require((args.action == 'import-home') == bool(args.source_volume), 'import-home requires --source-volume; that option belongs only to import-home')
         model.require(not args.gateway_credentials or args.action == 'create', '--gateway-credentials belongs to create')
         model.require(not args.purge or args.action == 'delete', '--purge belongs to delete')
-        model.require(not args.sessions or args.action in ('stop', 'delete'), '--sessions belongs to stop/delete')
+        model.require(not args.sessions or args.action in ('create', 'stop', 'delete'), '--sessions belongs to create/stop/delete')
         model.require(args.action == 'shell' or not (args.story or args.no_tmux or command or args.require_service), 'session options belong to shell')
         if args.action == 'init':
             result = env.generate(args)
@@ -66,7 +66,7 @@ def main(argv=None):
             with instance.locked(creating=args.action == 'create', teardown=args.action in ('stop', 'delete')):
                 if args.action == 'create':
                     model.require(not args.gateway_credentials or 'gateway' in instance.manifest['capabilities'], '--gateway-credentials requires gateway capability')
-                    result = instance.create(args.gateway_credentials, for_import=args.for_import)
+                    result = instance.create(args.gateway_credentials, for_import=args.for_import, sessions=args.sessions)
                 elif args.action == 'import-home': result = instance.import_home(args.source_volume)
                 elif args.action == 'start': result = instance.start()
                 elif args.action == 'stop': result = instance.stop(args.sessions)

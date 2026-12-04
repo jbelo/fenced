@@ -1846,11 +1846,14 @@ startup rules must source /etc/profile.d for this contract.
 ## Per-component reconciliation — accepted (2026-12-04)
 
 
-**Delivery split:** slice 1 implements the shared impact/launch metadata, online
-proxy rule edits, and future-session template edits. Capability settings/add/remove,
-including start policy, and proxy mode/image changes still require stop; their plan
-entries say so. Service-only reconciliation and affected-session consent are slice 2.
-The table below is the accepted complete contract, subject to this delivery boundary.
+**Delivery:** slice 1 implements shared impact/launch metadata, online proxy rules
+and future-session templates. Slice 2 implements managed service settings/add/remove
+and exact affected-session consent. Proxy mode/image transitions and unsupported
+external adapter transitions remain stopped-only; plan reports those boundaries.
+First FoundationDB addition to an auto-IPAM internal network still requires stopped
+network preparation (scope exception awaiting owner decision); existing FoundationDB
+settings and retained re-adds use service-only reconciliation. No shared network is
+replaced beneath running services or sessions.
 
 Slice 1 wire additions: offline/live `plan.impact[]` contains `field`, `components`,
 `action`, `session_impact` (`none`, `stale`, `breaking`), `stop_required` and `reason`.
@@ -2022,3 +2025,40 @@ Re-add reuses retained state only under existing version/identity checks. On-dem
 services stay stopped unless already running or explicitly started. External adapters
 use only existing detach/ensure interfaces; network/subnet changes incompatible with
 live members are reported unsupported and refused, never broadened or silently forced.
+
+### Slice 2 executor and adapter wire additions
+
+Packaged capability descriptors may declare `reconciliation: {online: true,
+compatibility: {start: none}}`. Compatibility values are `none`, `stale` or `breaking`,
+per changed configuration field; undeclared fields are breaking. Absent online support
+means stopped-only. Current managed adapters declare only start policy compatible;
+HTTP/TLS, image and unknown setting changes conservatively break granted consumers.
+Mode changes still require a new environment. Start-policy-only edits update scheduling
+without replacing the container; switching to on-demand does not stop a running service.
+
+Live plan adds `service_cohorts[]` with `session_id`, `name`, `impact`, `components`.
+Cohorts use immutable slice-1 launch records, considering only changed services.
+Missing/legacy records cannot establish non-consumption and are breaking. The human
+plan lists selective `create --sessions` consent when needed. `create` reports stale
+cohorts; it never terminates them. Per-service readiness, not whole-environment
+readiness, gates completion; new session admission remains closed while intent exists.
+
+Create journals optionally contain `services: {version: 1, phase, running, sessions,
+images}`. `running` is the intended run flag per affected capability; `sessions` holds
+only exact physical IDs, UUIDs and names authorized for termination; `images` pins
+resolved IDs. Phases: prepared, sessions-stopped, resources, ready, committed. Existing
+remove/create steps record prior IDs and creation UUIDs. Intent precedes stop/removal;
+only exact journal creations may be adopted after a crash. Unrelated services, networks
+and volumes never enter the replacement set. Repeated recovery rechecks ownership,
+consent and per-service readiness. Each ready component updates the applied capability
+projection atomically; started intent remains set. Combined egress/template edits then
+use the slice-1 journal against this projection, so retry never reapplies completed
+services. Stop/delete first check their ordinary session consent, finish the pending
+resource shape without starting affected services, then act on verified survivors.
+
+The record optionally stores `retained_capabilities`, mapping removed names to their
+last normalized settings. These are inactive: current client tools/egress need not
+support them. Re-add preserves data version/mode restrictions; service removal retains
+private data and protected TLS/cluster identity. Purge retires them. No tokens, private
+keys, resolved environment variables or draft contents enter these new journal fields.
+Same-CA OpenBao leaf renewal remains its existing service-only, no-session-stop path.

@@ -15,5 +15,11 @@
     "skills": [
       "skills/foundationdb-connect"
     ]
+  },
+  "reconciliation": {
+    "online": true,
+    "compatibility": {
+      "start": "none"
+    }
   }
 }

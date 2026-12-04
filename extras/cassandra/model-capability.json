@@ -72,5 +72,11 @@
     "skills": [
       "skills/cassandra-connect"
     ]
+  },
+  "reconciliation": {
+    "online": true,
+    "compatibility": {
+      "start": "none"
+    }
   }
 }

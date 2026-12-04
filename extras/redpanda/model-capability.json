@@ -79,5 +79,11 @@
     "skills": [
       "skills/redpanda-connect"
     ]
+  },
+  "reconciliation": {
+    "online": true,
+    "compatibility": {
+      "start": "none"
+    }
   }
 }

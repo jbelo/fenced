@@ -62,5 +62,11 @@
   "options": {
     "tls": "boolean"
   },
-  "recreate_warning": "Recreating OpenBao loses its in-memory test secrets and auth configuration."
+  "recreate_warning": "Recreating OpenBao loses its in-memory test secrets and auth configuration.",
+  "reconciliation": {
+    "online": true,
+    "compatibility": {
+      "start": "none"
+    }
+  }
 }

@@ -130,9 +130,16 @@ def catalog():
     result = {}
     for path in sorted(paths):
         item = read_data(path)
-        fields(item, ('id', 'modes', 'tools', 'data', 'versioned'), ('retain_internal_network', 'service', 'guidance', 'options', 'recreate_warning'))
+        fields(item, ('id', 'modes', 'tools', 'data', 'versioned'), ('retain_internal_network', 'service', 'guidance', 'options', 'recreate_warning', 'reconciliation'))
         require(type(item.get('retain_internal_network', False)) is bool, 'invalid network retention descriptor')
         if 'recreate_warning' in item: string(item['recreate_warning'])
+        if 'reconciliation' in item:
+            r = item['reconciliation']
+            fields(r, ('online', 'compatibility'))
+            require(type(r['online']) is bool and type(r['compatibility']) is dict, 'invalid reconciliation descriptor')
+            for field, effect in r['compatibility'].items():
+                name(field)
+                require(effect in ('none', 'stale', 'breaking'), 'invalid session compatibility')
         key = name(item['id'])
         require(key not in result, 'duplicate capability descriptor')
         require(set(strings(item['modes'])) <= {'managed', 'external'}, 'invalid capability modes')
@@ -173,7 +180,7 @@ def domain_rule(value):
     return value
 
 
-def normalize(value, filename, writable=(), descriptors=None, snapshot=False):
+def normalize(value, filename, writable=(), descriptors=None, snapshot=False, inactive_capabilities=False):
     p = copy.deepcopy(value)
     fields(p, ('version', 'runtime', 'workspace', 'image', 'storage', 'egress', 'capabilities'), ('context', 'feedback', 'guidance'))
     require(type(p['version']) is int and p['version'] == 1, 'unsupported manifest version')
@@ -261,12 +268,12 @@ def normalize(value, filename, writable=(), descriptors=None, snapshot=False):
         if config['mode'] == 'managed':
             image(config['image'])
         else:
-            require(egress['mode'] != 'none', key + ': external capability requires proxy egress and explicit lifecycle routing')
+            require(inactive_capabilities or egress['mode'] != 'none', key + ': external capability requires proxy egress and explicit lifecycle routing')
             endpoint(config['endpoint'])
         if desc['versioned']:
             require(type(config['version']) is str and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', config['version']), 'capability version must be a quoted x.y.z string')
         needed = [tool.format(version=config.get('version', '')) for tool in desc['tools']]
-        require(set(needed) <= set(p['image']['tools']), key + ': image.tools missing ' + ', '.join(sorted(set(needed) - set(p['image']['tools']))))
+        require(inactive_capabilities or set(needed) <= set(p['image']['tools']), key + ': image.tools missing ' + ', '.join(sorted(set(needed) - set(p['image']['tools']))))
     aliases = [descriptors[k]['service']['alias'] for k in p['capabilities'] if 'service' in descriptors[k]]
     require(len(aliases) == len(set(aliases)), 'duplicate managed service alias')
     return p
@@ -417,7 +424,7 @@ def plan(environment, manifest, record=None, observations=None, session=None, po
     records = {}
     pool_references = []
     if record is not None:
-        fields(record, ('version', 'name', 'environment_id', 'manifest', 'resources'), ('pools',))
+        fields(record, ('version', 'name', 'environment_id', 'manifest', 'resources'), ('pools', 'retained_capabilities'))
         require(type(record['version']) is int and record['version'] == 1 and record['name'] == environment, 'state record identity/version mismatch')
         environment_id = identifier(record['environment_id'])
         pool_references = strings(record.get('pools', []))

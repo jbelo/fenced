@@ -155,8 +155,11 @@ def load(directory, filename, manifest, writable):
         # Durable completed intent bridges unlink(record) -> unlink(operation).
         record = retirement
     if record is not None:
-        model.fields(record, ('version', 'name', 'environment_id', 'manifest', 'resources'), ('pools',))
+        model.fields(record, ('version', 'name', 'environment_id', 'manifest', 'resources'), ('pools', 'retained_capabilities'))
         record['manifest'] = model.normalize(record['manifest'], filename, snapshot=True)
+        retained = record.get('retained_capabilities', {})
+        model.require(type(retained) is dict and not set(retained) & set(record['manifest']['capabilities']), 'invalid retained capability metadata')
+        model.normalize({**record['manifest'], 'capabilities': retained}, filename, snapshot=True, inactive_capabilities=True)
         roots.append(record['manifest']['workspace']['root'])
         # Reuse model validation, including roles, physical IDs, pool references and UUID.
         model.plan(filename.stem, manifest, record)
@@ -171,7 +174,7 @@ def load(directory, filename, manifest, writable):
         model.string(runtime['daemon_id'])
         model.require(type(runtime['started']) is bool, 'started must be boolean')
     if operation is not None:
-        _version(operation, ('environment_id', 'operation_id', 'verb', 'target_digest', 'target_manifest', 'phase', 'steps'), ('source_manifest', 'retirement_record', 'home_setup', 'online', 'proxy_policy_migration'))
+        _version(operation, ('environment_id', 'operation_id', 'verb', 'target_digest', 'target_manifest', 'phase', 'steps'), ('source_manifest', 'retirement_record', 'home_setup', 'online', 'proxy_policy_migration', 'services'))
         if 'home_setup' in operation:
             model.require(operation['verb']=='create' and operation['home_setup'] in ('fresh','import'), 'invalid home setup intent')
         model.identifier(operation['environment_id'])
@@ -195,6 +198,9 @@ def load(directory, filename, manifest, writable):
                 'reconciliation journal cannot change environment identity')
             candidates.update((r['kind'], r['name'], r['role']) for r in model.desired(filename.stem, source)
                               if r['owner'] == 'environment')
+        if 'services' in operation:
+            from fenced_service_reconcile import validate
+            validate(operation)
         if 'online' in operation:
             from fenced_reconcile import validate
             validate(operation)

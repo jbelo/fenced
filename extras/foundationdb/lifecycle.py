@@ -89,6 +89,11 @@ class Adapter:
         atomic(self.path, value)
         return value
 
+    def prepare_create(self):
+        # Reserve cluster identity before its data volume can be recorded. A crash
+        # between volume creation and server creation must never orphan identity.
+        self.reserve()
+
     def fixed_network_options(self, role):
         if role != 'internal': return []
         value = self.reserve()

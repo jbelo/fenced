@@ -239,6 +239,9 @@ class Environment:
             require(pool['runtime'] == self.manifest['runtime'], 'pool runtime mismatch')
             pools.inventory(pool, self.docker)
         for key in self.manifest['capabilities']:
+            retained = (self.record or {}).get('retained_capabilities', {}).get(key)
+            require(not retained or retained['mode']==self.manifest['capabilities'][key]['mode'],
+                    'identity-breaking retained capability mode change; create a new environment')
             require(key in self.adapters, 'capability execution unavailable: ' + key + ' requires its lifecycle adapter')
             self.adapters[key].preflight()
 
@@ -318,7 +321,7 @@ class Environment:
             path = self.directory / ('egress-policies/squid.conf' if modern else 'squid.conf'); state.check_path(path, self.roots)
             require(path.read_text() == (squid_policy(self.manifest) if modern else legacy_squid_policy(self.manifest)), 'generated proxy policy changed; refusing startup')
 
-    def create(self, credentials=None, for_import=False):
+    def create(self, credentials=None, for_import=False, sessions=False):
         import fenced_home_setup
         if for_import and self.record and any(r["role"]=="agenthome" for r in self.record["resources"]):
             setup=fenced_home_setup.receipt(self)
@@ -330,17 +333,27 @@ class Environment:
         from fenced_reconcile import run as online_create
         from fenced_impact import online, fully_stopped
         migrate_proxy = False
+        from fenced_service_reconcile import run as service_create
+        if self.snapshot['operation'] and 'services' in self.snapshot['operation']:
+            return service_create(self, sessions, credentials)
         if self.snapshot['operation'] and 'online' in self.snapshot['operation']:
             return online_create(self)
         if self.record and not self.snapshot['operation'] and not m.retained_record(self.record):
-            observed, sessions, _ = self.observation()
+            observed, observed_sessions, _ = self.observation()
             saved = next((r for r in self.record['resources'] if r['role']=='egress'), None)
             if saved and self.manifest['egress']['mode']=='proxy':
                 raw_proxy = self.docker.inspect('container',[saved['id']])[0]
                 legacy = any(v.get('Destination')=='/etc/squid/squid.conf' for v in raw_proxy['Mounts'])
-                migrate_proxy = legacy and fully_stopped(self.snapshot, observed['resources'], sessions)
+                migrate_proxy = legacy and fully_stopped(self.snapshot, observed['resources'], observed_sessions)
             if not migrate_proxy and online(self.record['manifest'],self.manifest):
-                return online_create(self)
+                if self.record['manifest']['capabilities'] != self.manifest['capabilities']:
+                    from fenced_service_reconcile import network_blockers
+                    blockers = network_blockers(self)
+                    if not blockers or not fully_stopped(self.snapshot, observed['resources'], observed_sessions):
+                        require(not blockers, '; '.join(blockers))
+                        return service_create(self, sessions, credentials)
+                else:
+                    return online_create(self)
         if m.retained_record(self.record) and not self.snapshot['operation']:
             self.check_retained_networks(self.record['resources'])
         raw = self.docker.scan()
@@ -482,7 +495,11 @@ class Environment:
         self.check_config()
         for key in self.manifest['capabilities']: self.adapters[key].ensure(credentials)
         if journal.get('home_setup'): fenced_home_setup.prepare(self,journal['home_setup'])
-        self.save('record', {**self.record, 'manifest': self.manifest})
+        retained = dict(self.record.get('retained_capabilities', {}))
+        retained.update({k:v for k,v in journal.get('source_manifest', self.manifest)['capabilities'].items()
+                         if k not in self.manifest['capabilities']})
+        retained = {k:v for k,v in retained.items() if k not in self.manifest['capabilities']}
+        self.save('record', {**self.record, 'manifest': self.manifest, 'retained_capabilities': retained})
         (self.directory / 'operation.json').unlink()
         parent_fd = os.open(self.directory, os.O_RDONLY)
         try: os.fsync(parent_fd)
@@ -663,14 +680,19 @@ class Environment:
     def applied(self):
         """Teardown follows the protected applied configuration, never desired edits."""
         desired, context, runtime = self.manifest, self.docker.context, self.runtime
+        adapters, images = self.adapters, self.images.copy()
         try:
             if self.record:
                 self.manifest = self.record['manifest']
                 self.docker.context = self.manifest['runtime']['context']
                 self.runtime = self.docker.runtime()
+                rebuilt = capability_adapters(self)
+                self.adapters = {key: (rebuilt[key] if desired['capabilities'].get(key) != self.manifest['capabilities'].get(key)
+                                       else adapter) for key, adapter in adapters.items()}
             yield
         finally:
             self.manifest, self.docker.context, self.runtime = desired, context, runtime
+            self.adapters, self.images = adapters, images
 
     def end_operation(self):
         state.check_path(self.directory / 'operation.json', self.roots)
@@ -796,6 +818,20 @@ class Environment:
         require(not active or allowed, 'active sessions: ' + ', '.join(r['name'] for r in active) +
                 f'; exit them or run fenced {action} --env {self.name} --sessions (terminates agents/tmux)')
 
+    def stop_sessions(self, active):
+        session_results = []
+        for r in active:
+            try:
+                if r['status'] == 'paused': self.docker.call('container', 'unpause', r['id'])
+                self.docker.call('container', 'stop', '--time', '30', r['id'])
+            except observer.InspectionError:
+                if self.session_raw(r['id']) is not None: raise
+            raw = self.session_raw(r['id'])
+            require(raw is None or not raw['State']['Running'], 'session failed to stop; services preserved')
+            session_results.append({'name': r['name'], 'exit_code': raw['State']['ExitCode'] if raw else None, 'grace_seconds': 30})
+            if raw is not None: self.remove_session(r['id'])
+        return session_results
+
     def stop(self, sessions=False):
         from fenced_reconcile import teardown_pending
         teardown_pending(self, sessions, 'stop')
@@ -808,17 +844,7 @@ class Environment:
         active = [r for r in active if r['active']]
         self.require_sessions(active, sessions, 'stop')
         self.marker(False)
-        session_results = []
-        for r in active:
-            try:
-                if r['status'] == 'paused': self.docker.call('container', 'unpause', r['id'])
-                self.docker.call('container', 'stop', '--time', '30', r['id'])
-            except observer.InspectionError:
-                if self.session_raw(r['id']) is not None: raise
-            raw = self.session_raw(r['id'])
-            require(raw is None or not raw['State']['Running'], 'session failed to stop; services preserved')
-            session_results.append({'name': r['name'], 'exit_code': raw['State']['ExitCode'] if raw else None, 'grace_seconds': 30})
-            if raw is not None: self.remove_session(r['id'])
+        session_results = self.stop_sessions(active)
         for r in reversed(observed['resources']):
             if r['kind'] == 'container' and r['status'] == 'running': self.docker.call('container', 'stop', '--time', '30', r['id'])
         keys = set(self.record['manifest']['capabilities'])

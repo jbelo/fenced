@@ -65,5 +65,11 @@
     "skills": [
       "skills/xks-test-proxy-use"
     ]
+  },
+  "reconciliation": {
+    "online": true,
+    "compatibility": {
+      "start": "none"
+    }
   }
 }

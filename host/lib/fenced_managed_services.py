@@ -86,7 +86,7 @@ class Adapter:
         allowed = {self.d['data']['mount']} if self.descriptor['data'] else set()
         m.require(set(self.image_config.get('Volumes') or {}) <= allowed, self.key + ': image declares unowned anonymous volumes')
         if self.env.record:
-            old = self.env.record['manifest']['capabilities'].get(self.key)
+            old = self.env.record['manifest']['capabilities'].get(self.key) or self.env.record.get('retained_capabilities', {}).get(self.key)
             if old and self.descriptor['data']:
                 m.require(old.get('version') == self.config().get('version'), self.key + ': data version change requires explicit migration')
     def replacement_roles(self):

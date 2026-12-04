@@ -197,3 +197,12 @@ automatically; tooling-only extras require `guidance.extras`. The session's
 `/context/fenced/AGENTS.md` lists exactly what was selected. Legacy home copies are
 shadowed read-only, not rewritten. Session variables take precedence over legacy
 endpoint examples. These documents do not prove a service is currently available.
+
+### Manifest reconciliation
+
+Host `fenced plan` reports service actions and session cohorts. `fenced create`
+reconciles this managed service without restarting unrelated services. Unknown
+configuration compatibility is breaking for sessions granted the capability:
+exit those sessions or explicitly use `create --sessions` to stop only that cohort.
+Start-policy changes do not replace the container. Removal retains private data
+and identity until purge; re-add keeps existing version/migration restrictions.

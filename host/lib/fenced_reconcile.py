@@ -107,7 +107,7 @@ def validate(journal):
     source,target=journal['source_manifest'],journal['target_manifest']
     changed=source['egress']!=target['egress']
     m.require(bool(value['proxy_id'])==changed and value['restrictive']==(changed and not impact.additive(source['egress'],target['egress'])),'inconsistent online policy intent')
-    m.require(journal['verb']=='create' and not journal['steps'] and impact.online(journal['source_manifest'],journal['target_manifest']), 'invalid online create scope')
+    m.require(journal['verb']=='create' and not journal['steps'] and source['capabilities']==target['capabilities'] and impact.online(source,target), 'invalid online create scope')
 
 
 def proxy_raw(env,value,missing=False):
@@ -228,6 +228,9 @@ def run(env, teardown=False):
 def teardown_pending(env, sessions=False, action='stop'):
     """Complete pending policy only in stopped form; never revive broader old policy."""
     journal=env.snapshot['operation']
+    if journal and 'services' in journal:
+        from fenced_service_reconcile import teardown
+        return teardown(env, sessions, action)
     if not journal or 'online' not in journal:return
     # Refusal must precede any proxy effect, including recovery. Observe labels even
     # when the policy is pending and readiness is not yet established.

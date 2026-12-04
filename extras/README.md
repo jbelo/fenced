@@ -90,3 +90,10 @@ the session. Plan output lists skill names and sources without creating a bundle
 
 Manifest [OpenBao](openbao/README.md) supports test TLS; [KMS](kms/README.md)
 guidance includes a command-scoped integration-test helper for external fixtures.
+
+Managed manifest services support service-only reconciliation through host `fenced
+create`; `plan` previews compatibility cohorts and `create --sessions` authorizes
+only breaking consumers. Packaged `model-capability.json` reconciliation declarations
+are conservative: undeclared compatibility is breaking, undeclared online support
+is stopped-only. Read the extra's host README for retained data/version restrictions.
+Agent connection guides and generated session snapshots remain launch-time views.

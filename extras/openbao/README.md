@@ -236,7 +236,9 @@ endpoint examples. These documents do not prove a service is currently available
 ## Manifest TLS mode
 
 Declare `openbao: {mode: managed, tls: true}`. HTTP remains the default; mode changes
-require stopping services/sessions and recreate the disposable OpenBao container.
+recreate only the disposable OpenBao container. Existing sessions granted OpenBao
+refuse the change until they exit or the host runs `fenced create --sessions`; that
+flag stops only the breaking consumer cohort. Other services and sessions continue.
 TLS uses https://openbao:8443, per-environment CA (10 years), server certificate
 (730 days), random dev token and KV v2 at secret/. Protected host state keeps keys;
 only read-only CA/token files under /run/fenced/openbao reach sessions through
