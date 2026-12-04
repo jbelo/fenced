@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Check selected environment egress without starting or changing its services."""
+import argparse
+import json
+from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'lib'))
+import fenced_check as check
+import fenced_environment as env
+import fenced_model as model
+import fenced_observe as observer
+import fenced_state as state
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    group=p.add_mutually_exclusive_group(); group.add_argument('--env'); group.add_argument('--manifest')
+    p.add_argument('--go',action='store_true');p.add_argument('--url');p.add_argument('--json',action='store_true')
+    args=p.parse_args()
+    try:
+        instance=env.Environment(model.select(args.env,args.manifest))
+        with instance.locked(): result=check.run(instance,go=args.go,target=args.url)
+        print(json.dumps(result,indent=2) if args.json else check.human(result));return check.exit_code(result)
+    except state.Busy as exc: print(str(exc),file=sys.stderr);return 4
+    except env.Conflict as exc: print(str(exc),file=sys.stderr);return 3
+    except (observer.InspectionError,state.Changed) as exc: print(str(exc),file=sys.stderr);return 1
+    except (model.Error,OSError,ValueError,TypeError,KeyError) as exc: print(str(exc),file=sys.stderr);return 2
+
+
+if __name__=='__main__':sys.exit(main())

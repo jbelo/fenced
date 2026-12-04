@@ -2080,3 +2080,18 @@ Public API extra's bounded additive CQL subset and ordered presets, described in
 snapshots and volume-bound receipts precede DDL; retries verify existing definitions.
 Changed hashes after initialization began refuse. Removing init retains data/receipt;
 purge removes both. No arbitrary migrations or agent-triggered initialization.
+
+## Selected-environment diagnostic check
+
+`fenced check --env E [--go] [--url URL] [--json]` follows normal environment selection.
+It requires applied, started, owned resources with no pending operation. It holds the
+environment lock; no lifecycle mutation, policy broadening or automatic recovery.
+Only disposable labeled probes are created and removed, with read-only roots, tmpfs
+caches and no persistent mounts. Checks cover isolation, active proxy policy, explicit
+unlisted CONNECT denial, bounded exact allowed HTTPS targets and direct bypass.
+Wildcards without a concrete allowed URL and non-HTTPS TCP rules are explicitly skipped.
+Unavailable targets are inconclusive; transport errors never establish proxy denial.
+`--go` uses a fixed public module and isolated cache/configuration. Human output lists
+PASS/FAIL/SKIP/INCONCLUSIVE; JSON version 1 includes name, checks and summary, without
+response bodies. Exit 0/1/2/3/4 means applicable checks pass, failed/inconclusive, invalid
+input, lifecycle/ownership conflict, busy. See INSTALL.md for probe limits.

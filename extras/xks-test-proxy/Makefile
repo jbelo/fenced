@@ -26,7 +26,7 @@ xks-test-proxy-check:
 	docker run --rm --network none --read-only --tmpfs /tmp:rw,mode=1777 --entrypoint /bin/sh "$(XKS_PROXY_IMAGE)" -ec 'test -x /usr/sbin/xks-proxy; command -v softhsm2-util; command -v openssl; command -v curl'
 
 
-# Install only the public trust anchor, never server/CA private keys or settings.
+# Build the managed runtime image without a legacy SSH layer.
 xks-test-proxy-build:
 	docker build --build-arg "BASE_IMAGE=$(XKS_PROXY_BASE_IMAGE)" -t "$(XKS_PROXY_IMAGE)" "$(EXTRA_DIR)"
 

@@ -323,3 +323,43 @@ It never reads an agent home or modifies another environment. `--context` and
 `--image` select another explicitly chosen scratch runtime/image. This is a checkout
 check, not an installed lifecycle command. A changed Pi discovery API fails the check
 and must be reviewed before accepting a new pin.
+
+## Make responsibilities and selected-environment checks
+
+Make retains image builds, isolated image checks and Public API dependency caches.
+Legacy lifecycle, logs/client, schema-init, home install, KMS-container and XKS SSH
+targets are failure-only compatibility stubs. Root `make install` and `make clean`
+also refuse. They never delegate to Fenced or touch default legacy resources.
+Update external scripts explicitly; the repository cannot enumerate private callers.
+Use checkout `./fenced install` for installation, explicit manifest lifecycle commands
+for resources, and host-approved cleanup for obsolete legacy state.
+
+```sh
+fenced check --env E
+fenced check --env E --url https://concrete.allowed.example/ --go --json
+```
+
+Check requires an already-started, reconciled environment. It verifies ownership,
+internal network configuration and acknowledged proxy policy, then probes unlisted
+CONNECT denial, bounded exact allowed HTTPS hosts and direct bypass against each
+reachable target. Direct probes use a public IPv4 address resolved on the proxy,
+so absent external DNS on the internal network does not mask a bypass. No public
+IPv4 address means INCONCLUSIVE. Probes have read-only roots, temporary caches and no home, workspace
+or credential mounts. They are removed by exact ID. It never starts services or
+changes egress policy. Origin HTTP errors still prove a completed TLS connection;
+proxy denial, DNS failures and timeouts are reported separately. An unavailable
+allowed origin is inconclusive, never proof that policy works.
+
+Only eight exact targets are sampled. Wildcard rules need an explicit allowed HTTPS
+`--url` (no credentials/query/fragment/custom port); uncovered wildcard and non-HTTPS
+TCP rules are SKIP. `egress:none` checks isolation and skips proxy probes.
+`--go` downloads fixed public `golang.org/x/text@v0.14.0` with disposable caches,
+GOTOOLCHAIN=local and no private module configuration. The manifest must permit
+proxy.golang.org, sum.golang.org and storage.googleapis.com; no access is added.
+PASS/FAIL/SKIP/INCONCLUSIVE results have bounded reasons, without bodies or secrets.
+JSON is `{version: 1, name, checks: [{check, status, reason}], summary}`. Exit codes:
+0 applicable checks passed (inspect SKIPs), 1 failure/inconclusive, 2 invalid input,
+3 lifecycle/ownership conflict, 4 busy. This is diagnostic sampling, not certification.
+
+Optional Cassandra initialization is documented in the
+[Public API setup guide](../extras/agent-public-api-runtime/SETUP.md).

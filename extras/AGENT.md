@@ -1,6 +1,6 @@
 # Extras overview for agents
 
-Optional services share `go-agent-internal-net` with your agent container.
+Optional services share the selected environment internal network.
 The developer manages their setup; report missing services, tools, schemas, or
 credentials. Defaults below may be overridden and do not imply a running service.
 Use Docker DNS for sibling containers; `localhost` is your agent container.
@@ -12,14 +12,13 @@ These installed files are self-contained; access to the fenced checkout is not n
 | --- | --- | --- |
 | Story setup | Prepare story briefs and JSON requests under `/workspace/stories`; await host Git and tmux setup receipts | `story-implementation-setup`, `story-review-setup` |
 | Agent gateway | Live GitHub/Shortcut reads including PR feedback and private PR-description images (`github pr attachment`, mandatory `--output`, 4 MiB, no overwrites; `exoscale/kms`, workspace `exoscale`); `http://agent-gateway:8080`; `agentctl` in gateway/all images | `agent-gateway` |
-| Cassandra | Identities/API keys in `idstore`; `go-agent-cassandra:9042` | `cassandra-connect` |
-| OpenBao | Disposable secrets API: HTTP `go-agent-openbao:8200`; separate verified TLS `go-agent-openbao-tls:8443`, CA/token in `$HOME/.openbao-test/` | `openbao-connect` |
+| Cassandra | Identities/API keys in `idstore`; `cassandra:9042` | `cassandra-connect` |
+| OpenBao | Secrets API: preserve `BAO_ADDR`, `BAO_CACERT` and `BAO_TOKEN_FILE` supplied to the session | `openbao-connect` |
 | FoundationDB | Database storage; preserve `FDB_CLUSTER_FILE` in managed sessions; legacy default `$HOME/.fdb.cluster` | `foundationdb-connect` |
-| KMS | GVA: `http://go-agent-kms-gva2:8080`; FRA: `http://go-agent-kms-fra1:8080` | `kms-connect` |
 | Native KMS | Requested process startup with supplied binary/material and explicit FDB namespace | `kms-run` |
 | Terraform | Local provider testing, SDK discovery, authorized plans and test runs | `terraform-exoscale-run` |
-| Redpanda | Kafka-compatible broker; `go-agent-redpanda:9092` | `redpanda-connect` |
-| XKS test proxy | TLS/SigV4 test keystore; `https://xks-proxy.test:19443`; authorized root SSH | `xks-test-proxy-use` |
+| Redpanda | Kafka-compatible broker; `redpanda:9092` | `redpanda-connect` |
+| XKS test proxy | TLS/SigV4 test keystore; `https://xks-proxy.test:19443`; no SSH endpoint | `xks-test-proxy-use` |
 | Public API runtime | Run a host-built JAR; prepare local config when explicitly requested | `public-api-run` |
 | Public API tooling | Clojure CLI with host-prepared repo-local dependency caches | `public-api-clojure` |
 
@@ -27,7 +26,7 @@ Image additions are separate from services: OpenSSL adds development libraries,
 FoundationDB adds clients, and Redpanda adds `rpk`. `go-agent-java` adds Java 25;
 `go-agent-all` combines these tools with the Java runtime, Terraform 1.11.4, and OpenBao 2.7.1 `bao`, without Clojure tooling.
 Check tool availability before assuming it exists.
-Manifest sessions may expose a Memty reference folder at `/context/memty` when the operator declares that name. Legacy Makefile launchers instead use read-only `$HOME/memty`.
+Manifest sessions may expose a Memty reference folder at `/context/memty` when the operator declares that name.
 Read its guidance and copy only needed template content into an authorized
 writable story directory, preserving existing files. It contains project-specific
 references and skills, not just empty templates. Report a missing mount to the
@@ -63,7 +62,7 @@ Manifest environments provide per-environment OpenBao (`openbao:8200`), Redpanda
 These services may be optional and stopped. Report unavailable dependencies to the
 developer; sandbox agents cannot start them. Connection variables are supplied to
 sessions. XKS uses `$XKS_CA_FILE` for its public test CA and has no SSH endpoint in
-manifest environments. Legacy profiles retain their existing connections.
+manifest environments. Legacy lifecycle targets are retired.
 
 Manifest sessions may expose operator-selected reference folders at `/context/<name>`.
 These are live read-only mounts, separate from `$HOME`; report missing context to the

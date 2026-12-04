@@ -10,33 +10,26 @@ Extras that build an image use a plain `Dockerfile` in their directory.
 
 For use inside an agent container, start with the [extras overview](AGENT.md),
 then read the relevant installed skill for connection and usage instructions.
-generated manifest session guidance copies the files explicitly listed in
-`extras/agent-docs.list` to `$HOME/.go-agent-harness/extras/` in the agent home
-volume. This bundle contains only agent-facing connection, client configuration,
-and diagnostic guidance. Host-facing READMEs and service configuration templates
-stay in this repository.
-
-The same target installs the self-contained `SKILL.md` files from directories
-listed in `extras/agent-skills.list` into `$HOME/.agents/skills/<name>/`.
-Optional per-skill `resources.list` files enumerate supporting regular files to
-install at the same relative paths. Unlisted files are not copied.
-These skills cover service clients, diagnostics, and agent-side application execution; host provisioning stays
-in the extra's README/setup guide. Refresh replaces each listed skill file.
-Refresh installs current entries only; it does not remove older files from
-existing agent homes.
+Manifest guidance descriptors select fragments and skills for each session.
+Fenced snapshots them into a protected bundle and projects native discovery paths
+read-only, including `$HOME/.agents/skills/<name>/`. Optional `resources.list`
+files enumerate supporting regular files. Host setup READMEs stay in the checkout.
+New sessions receive fresh snapshots; imported legacy copies are shadowed without
+rewriting owner homes. There is no Make refresh/install target. The legacy
+`agent-docs.list`/`agent-skills.list` registries remain for source validation.
 
 - [Agent gateway](agent-gateway/README.md): ARM64 `agentctl` for live read-only GitHub/Shortcut access, PR feedback and private PR-description image downloads, protected client configuration, per-manifest enrollment adapter and gateway usage skill.
 - [Cassandra](cassandra/README.md): persistent database service, lifecycle, and readiness checks.
 - [OpenBao](openbao/README.md): disposable OpenBao 2.7.1 HTTP/TLS services, agent trust/credentials, TokenReview callback routing and optional `bao` CLI.
-- [Memty](memty/README.md): reference folders via manifest `/context/<name>`; legacy Makefile template hook remains separate.
+- [Memty](memty/README.md): reference folders via manifest `/context/<name>`; legacy template installation is retired.
 - [Public API agent tooling](agent-public-api/README.md): Java 25, Clojure CLI, host-prepared repo-local dependency caches and offline resolution checks.
 - [Public API runtime agent extension](agent-public-api-runtime/README.md): Java 25 only, for running host-built Public API uberjars from the shared checkout.
   Its [local host setup guide](agent-public-api-runtime/SETUP.md) covers schemas, fixed local test credentials, certificates, and build/run steps.
 - [FoundationDB](foundationdb/README.md): managed manifest database, persistent private data and aligned agent client libraries.
 - [Redpanda](redpanda/README.md): broker service and agent CLI.
-- [KMS](kms/README.md): one or two local KMS zones, plus native agent-process startup guidance.
-- [XKS test proxy](xks-test-proxy/README.md): TLS/SigV4 proxy with SoftHSM test keys and agent root SSH access for local debugging.
-- [SSH support](ssh/README.md): reusable local-service SSH image layer and client-key setup.
+- [KMS](kms/README.md): native agent-process startup guidance; container lifecycle targets are retired.
+- [XKS test proxy](xks-test-proxy/README.md): Managed TLS/SigV4 proxy with SoftHSM test keys; no SSH in manifest environments.
+- [SSH support](ssh/README.md): historical image-layer sources; XKS SSH setup targets are retired.
 - [OpenSSL agent extension](agent-openssl/README.md): agent development libraries.
 - [Terraform agent extension](terraform/README.md): Terraform 1.11.4 CLI and the `terraform-exoscale-run` skill for local Exoscale provider testing.
 - [Combined agent image](all/README.md): OpenSSL, FoundationDB, Redpanda, Terraform, OpenBao and gateway tooling, plus the Java 25 runtime.
