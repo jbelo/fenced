@@ -123,7 +123,9 @@ def verify(item,execute):
         expected=dict(replication=item['replication'],durable_writes=item['durable_writes'])
     elif kind=='table':
         values=rows("SELECT JSON column_name, kind, position, type, clustering_order FROM system_schema.columns WHERE keyspace_name = '"+ks+"' AND table_name = '"+item['name']+"';",execute)
-        if values:require(sorted(values,key=lambda x:x['column_name'])==item['columns'],'existing Cassandra table schema differs; migration required')
+        if values:
+            for column in values: column['type']=typename(column['type'])
+            require(sorted(values,key=lambda x:x['column_name'])==item['columns'],'existing Cassandra table schema differs; migration required')
         return bool(values)
     else:
         values=rows("SELECT JSON kind, options FROM system_schema.indexes WHERE keyspace_name = '"+ks+"' AND table_name = '"+item['table']+"' AND index_name = '"+item['name']+"';",execute)

@@ -102,3 +102,35 @@ class InitTests(unittest.TestCase):
         self.assertEqual(program[2]['columns'][2]['clustering_order'],'desc')
         for bad in ['TRUNCATE idstore.things;','ALTER TABLE idstore.things ADD x text;','INSERT INTO t (a) VALUES (1);']:
             with self.assertRaises(ValueError):schema.compile({'test':sql+bad})
+
+    def test_collection_type_observation_normalizes_cassandra_spacing(self):
+        program=schema.compile({'test':CQL+" CREATE TABLE idstore.maps (id text PRIMARY KEY, v frozen<map<text,int>>);"})
+        item=program[-1];columns=copy.deepcopy(item['columns'])
+        columns[1]['type']='frozen<map<text, int>>'
+        output='\n'.join(json.dumps(v) for v in columns)+'\n(2 rows)'
+        self.assertTrue(schema.verify(item,lambda query:output))
+
+    def test_source_caps_permissions_and_writable_overlap_refuse_before_effects(self):
+        source=self.source/'idstore.cql'
+        source.write_text('x'*65537)
+        with self.assertRaisesRegex(e.Conflict,'64 KiB'):self.execute('create')
+        source.write_text(CQL);source.chmod(0o666)
+        with self.assertRaises(m.Error):self.execute('create')
+        source.chmod(0o600)
+        (self.workspace/'idstore.cql').write_text(CQL)
+        self.manifest['capabilities']['cassandra']['init']['source']=str(self.workspace)
+        self.path.write_text(json.dumps(self.manifest))
+        with self.assertRaises(m.Error):self.execute('create')
+        self.assertEqual(self.docker.calls,[])
+
+    def test_public_api_preset_requires_all_files_and_compiles_in_order(self):
+        self.manifest['capabilities']['cassandra']['init']['schema']='public-api'
+        self.path.write_text(json.dumps(self.manifest))
+        with self.assertRaises(FileNotFoundError):self.execute('create')
+        for name in schema.PRESETS['public-api']:
+            safe=name.replace('-','_')
+            (self.source/(name+'.cql')).write_text("CREATE KEYSPACE "+safe+" WITH replication = {'class':'SimpleStrategy','replication_factor':1};")
+        self.execute('create')
+        snapshot=json.loads((self.instance().directory/'cassandra-init.json').read_text())
+        self.assertEqual([x['keyspace'] for x in snapshot['program']], [n.replace('-','_') for n in schema.PRESETS['public-api']])
+        self.assertTrue(all('IF NOT EXISTS' in x['cql'] for x in snapshot['program']))
