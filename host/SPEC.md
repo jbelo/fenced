@@ -1842,3 +1842,126 @@ The root filesystem stays read-only; the snippet lives with the session bundle a
 is cleaned up with it. An explicit user dotfile that later changes PATH still has
 normal shell precedence; Fenced does not rewrite it. Images with different login
 startup rules must source /etc/profile.d for this contract.
+
+## Per-component reconciliation — proposal for owner review (2026-12-04)
+
+Extend `create` to reconcile while started; do not add `apply`. Preserve identity
+rules (runtime, storage, workspace root, existing capability mode). Plan and executor
+share a generic component-impact model, with packaged adapters declaring validated
+resource dependencies, launch-contract fingerprints and compatibility. Unknown
+compatibility is breaking, never guessed from a service name. Existing persistent
+data/version migration restrictions remain authoritative.
+
+### Impact and operator interface
+
+| Manifest change | Component action | Existing session impact |
+| --- | --- | --- |
+| runtime, storage, workspace.root, capability.mode | Refuse; new environment | No mutation |
+| image.reference / image.tools | Update future session template; verify tools when needed | Stale; keep old image/toolchain |
+| workspace.writable | Future session mounts only | Stale; removed grants remain in old sessions until they exit; explicitly report this |
+| context, guidance, feedback | Future session bundle/mounts only | Stale; preserve old snapshots/outboxes until ordinary cleanup |
+| Add managed capability | Create its resources; start iff environment started and with-environment | Stale for sessions lacking new variables/mounts; not broken |
+| Capability configuration/image/version | Adapter reload/restart/recreate only its dependency closure | None if launch contract remains compatible; stale if old contract still works; breaking if old endpoint/trust/mount/client contract no longer works |
+| Capability start policy | Update scheduling; on-demand → automatic starts that service if environment started; reverse does not stop a running service | None; live required-service admission still checked |
+| Remove capability | Stop/remove only owned service, detach external binding, retain private data/identity | Breaking for potential consumers of the removed contract |
+| egress.allow / egress.tcp, additive | Publish policy generation; reload only proxy | None; existing sessions immediately use updated proxy policy after acknowledgement |
+| egress.allow / egress.tcp, any removal or uncertain containment | Fence and restart only proxy with target policy | None to launch contract; explicit warning: connections/tunnels reset, brief egress outage |
+| egress.image / backend configuration | Replace only proxy; verify target policy before opening access | None if same session endpoint contract; otherwise breaking |
+| egress.mode | Reconcile proxy resources and future session environment | Breaking for sessions with changed proxy contract; explicit affected-session termination required |
+
+“None” describes launch compatibility, not zero interruption: plan separately reports
+service downtime, connection resets and disposable-data loss. HTTP → HTTPS is
+**breaking** for sessions with the old HTTP endpoint. Same-CA leaf renewal has no
+launch impact and retains its accepted online service-only restart behavior.
+
+`plan` keeps the human default/`--json` envelope and adds per-field component actions,
+affected session IDs/names, impact/reason, retained data and outage warnings. Offline
+planning reports unknown session membership; live planning lists actual sessions.
+Stale sessions warn but do not block (exit 0). Breaking impact refuses create before
+mutation (exit 3); `create --sessions` explicitly terminates only the listed breaking
+sessions using the existing grace/termination policy. Recompute under lock; if the
+set changed, display the current set before acting. No unrelated session is stopped.
+`--sessions` does not silently terminate stale sessions: revoking old writable grants
+requires their explicit exit. Busy remains 4; validation/inspection errors retain
+existing codes. Sessions never get rewritten variables, mounts or home files.
+
+### Egress publication and revocation boundary
+
+Use a protected directory bind for immutable generated policy files plus an atomic
+current-file replacement. Migrate the old single-file bind by replacing only the
+proxy once, reporting connection reset; preserve its internal DNS and address so
+existing session proxy clients can reconnect. Reserve/recheck that address under the
+lock; conflicts refuse rather than silently change it beneath old clients.
+Pure additions are proven conservatively by normalized rule-set inclusion (old allow
+entries and exact TCP host/port pairs remain present). Any deletion, mode/image change
+or uncertain comparison takes the restrictive path; no optimistic wildcard reasoning.
+
+For additions: syntax-check target using the selected proxy image with no external
+network; journal target digest, publish, request reload, then verify the active policy
+generation and readiness before committing. A successful signal command or on-disk
+hash alone is not acknowledgement. Recommend local-only Cache Manager inspection of
+the effective ACL configuration on a validated single-worker backend. If the supported
+image cannot prove active generation within a deadline, restart that proxy under the
+same fencing procedure; do not claim reload success. Old policy during an additive
+transition is a subset of target, so retry/failure cannot grant beyond target.
+
+For removals: persist restrictive intent; forcibly terminate the exact owned proxy
+process/container (no graceful drain), verify it cannot forward and all its tunnels
+are gone, then publish target. Keep proxy restart policy disabled. Start only with
+verified target bytes/mounts/image, check active target configuration, commit its
+component record, and clear the fence. No old broader generation is restored after
+the fence, even on failure. After confirmed fencing, failure leaves egress unavailable
+and recovery-required; other services/sessions remain running. If Docker cannot
+confirm initial quiescence, report revocation unconfirmed (old policy still applied),
+not an invented deny-all state or successful cutover. Explicit recovery may
+complete target or an equally/more restrictive policy, never automatic rollback.
+
+The enforceable cutover boundary is confirmed proxy quiescence. Desired-file edits
+and preflight do not themselves apply policy: old policy remains authoritative before
+that boundary; after it, forwarding is either denied entirely or governed by target.
+Never announce target applied before that boundary. Already transmitted/in-flight
+bytes cannot be recalled. If “new policy” must instead take effect at file-save time,
+that requires a different continuously enforcing architecture; this proposal does
+not promise that. Validate that proxy is the sole governed egress route; separately
+managed external capability routes are listed and are not silently changed by proxy
+rules. Pending restrictive intent blocks start/session/proxy restart paths from
+reviving old policy. An old proxy that never quiesces means cutover failed, not applied.
+
+### Launch snapshots and partial-state recovery
+
+Write a protected immutable `launch.json` beside each session bundle before Docker
+create. Fields: schema version, environment/session UUIDs, resolved image ID, session
+template digest, public launch-contract fingerprints per granted capability, required
+services, effective mount grants/context/skill digests and egress endpoint contract.
+No credential values, private keys or whole environment dumps. A digest label binds
+container to snapshot; labels + UUID + derived name still determine session ownership,
+not this file. No session-launch operation journal or global sessions registry.
+Crash before container creation leaves an orphan snapshot cleaned only after complete
+inventory confirms absence; crash after creation is recoverable from labels/digest.
+Plan remains read-only. Missing/legacy snapshots mean unknown compatibility: conservatively
+include them for breaking contract changes, warn for session-template-only changes.
+
+Granted capability ≠ proven actual use. Treat every session launched with a contract
+as a potential consumer, even without `--require-service`; do not infer safety from
+idle sockets. Snapshot fingerprints distinguish old cohorts. Stale means the old
+contract remains usable, not merely that the process is still alive.
+
+Extend the existing create journal, not a second transaction system. Store target,
+source effective component projections/digests, exact old/new physical IDs, dependency
+DAG, intended run state and idempotent phases (prepared, fenced/stopped, installed,
+verified, committed). Before effects, record intent. Commit each component's applied
+config/resource IDs atomically in the protected record; publish the fully-applied
+manifest/session template only after all steps verify. Schema-version this component
+record; old records derive a baseline without read-only writes. Stop/delete follow
+effective component records plus pending journal survivors, not the desired manifest
+or one obsolete all-or-nothing snapshot. Preserve the environment's started intent;
+report degraded/pending components separately. Block new sessions during an unfinished
+transaction; existing unaffected sessions continue. Retry same target resumes; reject
+changed targets except explicit fail-closed recovery. Inspection failure is never absence.
+
+Remove services in reverse dependency order after affected consumers are handled;
+retain volumes, TLS/cluster identity and required provenance until explicit purge.
+Re-add reuses retained state only under existing version/identity checks. On-demand
+services stay stopped unless already running or explicitly started. External adapters
+use only existing detach/ensure interfaces; network/subnet changes incompatible with
+live members are reported unsupported and refused, never broadened or silently forced.
