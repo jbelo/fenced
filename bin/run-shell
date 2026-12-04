@@ -226,11 +226,11 @@ if [ "$egress_proxy_enable" != "0" ]; then
     cat >&2 <<EOF
 error: agent internal network does not exist: $agent_internal_network
 
-Create and start the proxy first:
-  make egress-init
-
-Or bypass the proxy for this shell:
-  run-shell --no-egress-proxy --workspace-root "$workspace_root"
+Legacy network setup through Make is retired. Select a manifest environment:
+  fenced create --env NAME
+  fenced start --env NAME
+  fenced shell --env NAME
+This legacy launcher does not provision resources.
 EOF
     exit 1
   fi

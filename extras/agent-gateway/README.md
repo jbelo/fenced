@@ -27,7 +27,7 @@ read-only root filesystem. The endpoint is `http://agent-gateway:8080`, currentl
 at `172.22.255.10` on `go-agent-internal-net`. The CLI bypasses ambient HTTP proxy
 variables itself. No launcher wrapper or writable home binary is needed.
 
-`make install-agent-context` installs the supplied `agent-gateway` skill. In this
+generated manifest session guidance installs the supplied `agent-gateway` skill. In this
 live deployment the allowed targets are `exoscale/kms` (verified PR 539) and
 workspace alias `exoscale` (verified story 184613). Follow the skill for the read commands, including PR feedback, pagination,
 and error handling. Missing services/configuration are reported to the operator.

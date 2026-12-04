@@ -10,7 +10,17 @@ run() {
    -e HOME=/home/agent --mount "type=volume,src=$test_volume,target=/home/agent" "$agent_image" "$@"
 }
 docker run --rm --network none --mount "type=volume,src=$test_volume,target=/home/agent" "$agent_image" chown 501:20 /home/agent
-setup() { make -C "$repo_dir" "$@" AGENT_IMAGE="$agent_image" AGENTHOME="$test_volume" UID=501 GID=20; }
+setup() {
+ local target=$1 version; shift
+ version=$(cat "$repo_dir/scripts/pi-version")
+ if [[ $# -gt 0 ]]; then version=${1#PI_VERSION=}; fi
+ local action=install
+ [[ $target != migrate-agent-pi ]] || action=migrate
+ docker run --rm --read-only --tmpfs /tmp:rw,mode=1777 --user 501:20 \
+  --env HOME=/home/agent --mount "type=volume,src=$test_volume,target=/home/agent" \
+  --mount "type=bind,src=$repo_dir/scripts,target=/opt/setup,readonly" \
+  "$agent_image" sh /opt/setup/install-agent-pi.sh "$version" "$action"
+}
 setup install-agent-pi PI_VERSION=1.5.0
 # Reproduce the live home: managed 1.5.0 coexists with npm 1.5.2 selected on PATH.
 run sh -c 'rm "$HOME/.local/bin/pi"; npm --prefix "$HOME/.local" install -g --ignore-scripts @earendil-works/pi-coding-agent@1.5.2; touch "$HOME/.local/lib/node_modules/@earendil-works/pi-coding-agent/.preserve-test"'

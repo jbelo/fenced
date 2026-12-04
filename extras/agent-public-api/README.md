@@ -1,7 +1,7 @@
 # Public API agent tooling
 
 Agent-side usage: [`public-api-clojure` skill](skills/public-api-clojure/SKILL.md), installed by
-`make install-agent-context` at `$HOME/.agents/skills/public-api-clojure/SKILL.md`.
+generated manifest session guidance at `$HOME/.agents/skills/public-api-clojure/SKILL.md`.
 
 Extends `go-agent` with Java 25, Clojure CLI (`clojure`/`clj`), rlwrap, Make,
 SSH, OpenSSL, zip and unzip. The base agent tools remain available. This is
@@ -107,7 +107,7 @@ those clients before starting the app. Its documented dev listener is port
 This extra does not grant internet access or Docker daemon access, run
 Testcontainers, or include deployment/remote-access tooling. Missing dependencies
 must be prepared on the host, not worked around by changing agent network policy.
-`make install-agent-context` refreshes the installed connection/tool guidance;
+generated manifest session guidance refreshes the installed connection/tool guidance;
 this host README and setup scripts are not copied into the agent home.
 
 ## Layout

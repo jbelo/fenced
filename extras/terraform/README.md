@@ -29,7 +29,7 @@ make -f extras/terraform/Makefile agent-terraform-build \
 The [terraform-exoscale-run skill](skills/terraform-exoscale-run/SKILL.md) covers local Exoscale
 provider builds, isolated CLI configuration, Public API/SDK discovery checks,
 authorized plans and test runs, and cleanup. Install or refresh it with
-`make install-agent-context`; agents read it at
+generated manifest session guidance; agents read it at
 `$HOME/.agents/skills/terraform-exoscale-run/SKILL.md`.
 Its `resources.list` also installs the Go discovery probe and its offline tests
 under `scripts/`. Run them from the selected provider module with its prepared

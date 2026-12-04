@@ -197,8 +197,8 @@ retention/purge, service readiness, gateway and FoundationDB details.
 Commit and review changes before installing. The owner performs real install and
 updates the protected gateway operator library path; implementation agents do not.
 Install retains only the last previous copy. It does not update running environments
-or refresh their agent-home context. Agent reference sources can be refreshed by an
-operator with `make install-agent-context` after selecting the intended home explicitly.
+or refresh their agent-home context. Guidance and skills are generated from the manifest at each new session; no Make
+home-refresh step is supported.
 
 ```sh
 fenced host-shell

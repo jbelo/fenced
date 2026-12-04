@@ -16,57 +16,6 @@ AGENT_REDPANDA_DOCKERFILE ?= $(ROOT_DIR)/extras/redpanda/Dockerfile
 
 .PHONY: help networks redpanda-up redpanda-down redpanda-logs redpanda-rpk redpanda-ready redpanda-clean-data agent-redpanda-build
 
-help:
-	@echo "make -f extras/redpanda/Makefile redpanda-up [REDPANDA_VERSION=v26.1.6]"
-	@echo "make -f extras/redpanda/Makefile redpanda-down"
-	@echo "make -f extras/redpanda/Makefile redpanda-logs"
-	@echo "make -f extras/redpanda/Makefile redpanda-rpk RPK_ARGS='cluster info'"
-	@echo "make -f extras/redpanda/Makefile redpanda-ready"
-	@echo "make -f extras/redpanda/Makefile redpanda-clean-data"
-	@echo "make -f extras/redpanda/Makefile agent-redpanda-build [AGENT_IMAGE=go-agent] [AGENT_REDPANDA_IMAGE=go-agent-redpanda]"
-
-networks:
-	$(MAKE) -C $(ROOT_DIR) networks
-
-redpanda-up: networks
-	@docker volume inspect $(REDPANDA_DATA_VOLUME) >/dev/null 2>&1 || docker volume create $(REDPANDA_DATA_VOLUME)
-	@docker rm -f $(REDPANDA_CONTAINER) >/dev/null 2>&1 || true
-	docker run -d \
-		--name $(REDPANDA_CONTAINER) \
-		--network $(AGENT_INTERNAL_NETWORK) \
-		--mount type=volume,src=$(REDPANDA_DATA_VOLUME),target=/var/lib/redpanda/data \
-		$(REDPANDA_DOCKER_RUN_EXTRA) \
-		$(REDPANDA_IMAGE) \
-		redpanda start \
-			--overprovisioned \
-			--smp $(REDPANDA_SMP) \
-			--memory $(REDPANDA_MEMORY) \
-			--reserve-memory 0M \
-			--node-id 0 \
-			--check=false \
-			--kafka-addr internal://0.0.0.0:$(REDPANDA_PORT) \
-			--advertise-kafka-addr internal://$(REDPANDA_CONTAINER):$(REDPANDA_PORT)
-
-redpanda-down:
-	-docker stop $(REDPANDA_CONTAINER)
-	-docker rm $(REDPANDA_CONTAINER)
-
-redpanda-logs:
-	docker logs -f $(REDPANDA_CONTAINER)
-
-redpanda-rpk:
-	docker exec -it $(REDPANDA_CONTAINER) rpk $(RPK_ARGS)
-
-redpanda-ready:
-	docker run --rm \
-		--network $(AGENT_INTERNAL_NETWORK) \
-		--entrypoint rpk \
-		$(REDPANDA_IMAGE) \
-		cluster info -X brokers=$(REDPANDA_CONTAINER):$(REDPANDA_PORT)
-
-redpanda-clean-data:
-	-docker volume rm $(REDPANDA_DATA_VOLUME)
-
 agent-redpanda-build:
 	docker build \
 		--build-arg BASE_IMAGE=$(AGENT_IMAGE) \
@@ -74,3 +23,29 @@ agent-redpanda-build:
 		-t $(AGENT_REDPANDA_IMAGE) \
 		-f $(AGENT_REDPANDA_DOCKERFILE) \
 		$(ROOT_DIR)/extras/redpanda
+
+.DEFAULT_GOAL := help
+.PHONY: help networks redpanda-up redpanda-down redpanda-logs redpanda-rpk redpanda-ready redpanda-clean-data
+help:
+	@printf "%s\n" "Make: builds, checks and Public API caches only." "Supported targets: agent-redpanda-build" "Lifecycle: fenced --help; retired targets fail without touching resources."
+
+networks:
+	@printf "%s\n" "networks is retired. Select a manifest explicitly: fenced create/start/stop --env NAME or fenced service start/stop/status --env NAME SERVICE. No legacy resource is touched." >&2; exit 2
+
+redpanda-up:
+	@printf "%s\n" "redpanda-up is retired. Select a manifest explicitly: fenced create/start/stop --env NAME or fenced service start/stop/status --env NAME SERVICE. No legacy resource is touched." >&2; exit 2
+
+redpanda-down:
+	@printf "%s\n" "redpanda-down is retired. Select a manifest explicitly: fenced create/start/stop --env NAME or fenced service start/stop/status --env NAME SERVICE. No legacy resource is touched." >&2; exit 2
+
+redpanda-logs:
+	@printf "%s\n" "redpanda-logs is retired. Legacy default-resource logs are retired. fenced plan --env NAME and fenced service status --env NAME provide diagnostics, not log streaming." >&2; exit 2
+
+redpanda-rpk:
+	@printf "%s\n" "redpanda-rpk is retired. Use the generated connection skill/client environment in fenced shell --env NAME." >&2; exit 2
+
+redpanda-ready:
+	@printf "%s\n" "redpanda-ready is retired. Select a manifest explicitly: fenced create/start/stop --env NAME or fenced service start/stop/status --env NAME SERVICE. No legacy resource is touched." >&2; exit 2
+
+redpanda-clean-data:
+	@printf "%s\n" "redpanda-clean-data is retired. Review fenced plan --env NAME; explicit fenced delete --env NAME --purge retires private environment data. Shared caches use fenced pool." >&2; exit 2

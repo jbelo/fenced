@@ -1,0 +1,95 @@
+{
+  "Makefile": [
+    "volumes",
+    "init-volumes",
+    "install-agent-pi",
+    "migrate-agent-pi",
+    "install-agent-tmux",
+    "install-agent-context",
+    "install",
+    "networks",
+    "egress-proxy-up",
+    "egress-proxy-down",
+    "egress-proxy-logs",
+    "egress-init",
+    "egress-verify",
+    "egress-go-verify",
+    "clean"
+  ],
+  "extras/cassandra/Makefile": [
+    "networks",
+    "cassandra-up",
+    "cassandra-down",
+    "cassandra-ready",
+    "cassandra-cqlsh",
+    "cassandra-logs",
+    "cassandra-status",
+    "cassandra-clean-data"
+  ],
+  "extras/foundationdb/Makefile": [
+    "networks",
+    "fdb-up",
+    "fdb-down",
+    "fdb-init",
+    "fdb-cli",
+    "fdb-logs",
+    "fdb-cluster-show",
+    "fdb-cluster-install-agenthome",
+    "fdb-clean-data"
+  ],
+  "extras/openbao/Makefile": [
+    "openbao-up",
+    "openbao-down",
+    "openbao-ready",
+    "openbao-logs",
+    "openbao-tls-up",
+    "openbao-tls-install",
+    "openbao-tls-ready",
+    "openbao-tls-down",
+    "openbao-tls-clean"
+  ],
+  "extras/redpanda/Makefile": [
+    "networks",
+    "redpanda-up",
+    "redpanda-down",
+    "redpanda-logs",
+    "redpanda-rpk",
+    "redpanda-ready",
+    "redpanda-clean-data"
+  ],
+  "extras/xks-test-proxy/Makefile": [
+    "xks-test-proxy-tls",
+    "xks-test-proxy-up",
+    "xks-test-proxy-ready",
+    "xks-test-proxy-install-ca",
+    "xks-test-proxy-status",
+    "xks-test-proxy-logs",
+    "xks-test-proxy-down",
+    "xks-test-proxy-ssh-setup",
+    "xks-test-proxy-install-ssh"
+  ],
+  "extras/kms/Makefile": [
+    "kms-image-build",
+    "kms-cluster-sync",
+    "kms-check",
+    "kms-gva-up",
+    "kms-fra-up",
+    "kms-up",
+    "kms-gva-down",
+    "kms-fra-down",
+    "kms-down",
+    "kms-gva-logs",
+    "kms-fra-logs",
+    "kms-status"
+  ],
+  "extras/memty/Makefile": [
+    "memty-install"
+  ],
+  "extras/obsidian-dataview-tasks/Makefile": [
+    "obsidian-dv-tasks-skill-install"
+  ],
+  "extras/agent-public-api-runtime/Makefile": [
+    "cassandra-init-idstore",
+    "cassandra-init-public-api"
+  ]
+}

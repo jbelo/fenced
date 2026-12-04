@@ -1,203 +1,65 @@
-AGENT_IMAGE := go-agent
-
-AGENT_HOME := /home/agent
-
-AGENTHOME := agenthome
-GOMODCACHE := gomodcache
-PI_VERSION ?= $(shell cat "$(REPO_DIR)/scripts/pi-version")
-
+# Builds/checks only. Environment lifecycle belongs to manifest Fenced.
 REPO_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
-INSTALL_DIR ?= $(HOME)/.local/bin
-INSTALL_SCRIPTS := run-shell story-shell meta-shell agent-status agent-vm-status agent-docker-usage agent-container-stats
-
-AGENT_INTERNAL_NETWORK := go-agent-internal-net
-PROXY_UPSTREAM_NETWORK := go-agent-upstream-net
-EGRESS_PROXY_CONTAINER := go-agent-egress-proxy
-EGRESS_PROXY_IMAGE := go-agent-egress-proxy-image
-SQUID_CONF := $(REPO_DIR)/squid.conf
+AGENT_IMAGE ?= go-agent
+EGRESS_PROXY_IMAGE ?= go-agent-egress-proxy-image
 PROXY_DOCKERFILE := $(REPO_DIR)/Dockerfile.squid
-AGENT_CONTEXT_SOURCE := $(REPO_DIR)/agent-context.md
-AGENT_CONTEXT_DEST := $(AGENT_HOME)/.go-agent-harness.md
-AGENT_EXTRAS_SOURCE := $(REPO_DIR)/extras
-AGENT_DOCS_DEST := $(AGENT_HOME)/.go-agent-harness
-AGENT_TMUX_SOURCE := $(REPO_DIR)/config/tmux.conf
-AGENT_TMUX_DEST := $(AGENT_HOME)/.tmux.conf
-
-UID := $(shell id -u)
-GID := $(shell id -g)
-
-.PHONY: migrate-agent-pi help volumes init-volumes install-agent-pi install-agent-context install-agent-tmux build install networks egress-proxy-build egress-proxy-up egress-proxy-down egress-proxy-logs egress-init egress-verify clean
-
-help:
-	@echo "make build                       Build the agent container image"
-	@echo "make volumes                     Create Docker volumes"
-	@echo "make init-volumes                Initialize writable volume ownership"
-	@echo "make install-agent-context       Refresh harness context and reference docs in agent home"
-	@echo "make install-agent-tmux          Install agent tmux config if missing"
-	@echo "make migrate-agent-pi            Migrate Pi, retaining legacy files for running processes"
-	@echo "make install-agent-pi            Install Pi in the writable agent home if missing"
-	@echo "make install [INSTALL_DIR=path]  Install launchers and resource helpers"
-	@echo "make networks                    Create the internal agent network and proxy upstream network"
-	@echo "make egress-proxy-build          Build the Squid egress proxy image"
-	@echo "make egress-proxy-up             Start the Squid egress proxy"
-	@echo "make egress-proxy-down           Stop and remove the Squid egress proxy"
-	@echo "make egress-proxy-logs           Tail Squid proxy logs"
-	@echo "make egress-init                 Create network and start the proxy"
-	@echo "make egress-verify               Probe allowed and denied domains through the proxy"
-	@echo "make clean                       Remove persistent Docker volumes"
+PI_VERSION ?= $(shell cat "$(REPO_DIR)/scripts/pi-version")
+.PHONY: build egress-proxy-build
 
 build:
 	docker build -t $(AGENT_IMAGE) .
 
-volumes:
-	@docker volume inspect $(AGENTHOME) >/dev/null 2>&1 || docker volume create $(AGENTHOME)
-	@docker volume inspect $(GOMODCACHE) >/dev/null 2>&1 || docker volume create $(GOMODCACHE)
-
-init-volumes: volumes
-	docker run --rm \
-		--user 0:0 \
-		--mount type=volume,src="$(AGENTHOME)",target="$(AGENT_HOME)" \
-		--mount type=volume,src="$(GOMODCACHE)",target=/go/pkg/mod \
-		$(AGENT_IMAGE) \
-		sh -lc 'mkdir -p "$(AGENT_HOME)" /go/pkg/mod && chown -R $(UID):$(GID) "$(AGENT_HOME)" /go/pkg/mod'
-	$(MAKE) install-agent-context
-	$(MAKE) install-agent-tmux
-	$(MAKE) install-agent-pi
-
-# Host-managed preparation uses Docker's default network for npm downloads.
-migrate-agent-pi: PI_ACTION=migrate
-migrate-agent-pi: install-agent-pi
-
-install-agent-pi:
-	@docker volume inspect "$(AGENTHOME)" >/dev/null || { echo "Run make init-volumes first." >&2; exit 1; }
-	docker run --rm --read-only --tmpfs /tmp:rw,mode=1777 \
-		--user $(UID):$(GID) --env HOME="$(AGENT_HOME)" \
-		--mount "type=volume,src=$(AGENTHOME),target=$(AGENT_HOME)" \
-		--mount "type=bind,src=$(REPO_DIR)/scripts,target=/opt/fenced-setup,readonly" \
-		$(AGENT_IMAGE) sh /opt/fenced-setup/install-agent-pi.sh "$(PI_VERSION)" "$(PI_ACTION)"
-
-install-agent-context: volumes
-	docker run --rm \
-		--user 0:0 \
-		--mount type=volume,src="$(AGENTHOME)",target="$(AGENT_HOME)" \
-		--mount type=bind,src="$(AGENT_CONTEXT_SOURCE)",target=/tmp/go-agent-harness.md,readonly \
-		--mount type=bind,src="$(AGENT_EXTRAS_SOURCE)",target=/tmp/harness-extras,readonly \
-		$(AGENT_IMAGE) \
-		sh -c 'set -eu; \
-			mkdir -p "$(AGENT_HOME)"; \
-			install -m 0644 -o $(UID) -g $(GID) /tmp/go-agent-harness.md "$(AGENT_CONTEXT_DEST)"; \
-			install -d -m 0755 -o $(UID) -g $(GID) "$(AGENT_DOCS_DEST)" "$(AGENT_DOCS_DEST)/extras"; \
-			while IFS= read -r relative || [ -n "$$relative" ]; do \
-				[ -n "$$relative" ] || continue; \
-				destination="$(AGENT_DOCS_DEST)/extras/$$relative"; \
-				install -d -m 0755 -o $(UID) -g $(GID) "$$(dirname "$$destination")"; \
-				install -m 0644 -o $(UID) -g $(GID) "/tmp/harness-extras/$$relative" "$$destination"; \
-			done < /tmp/harness-extras/agent-docs.list; \
-			install -d -m 0755 -o $(UID) -g $(GID) "$(AGENT_HOME)/.agents" "$(AGENT_HOME)/.agents/skills"; \
-			while IFS= read -r relative || [ -n "$$relative" ]; do \
-				[ -n "$$relative" ] || continue; \
-				case "$$relative" in /*|..|../*|*/../*|*/..) echo "Invalid skill path: $$relative" >&2; exit 1;; esac; \
-				skill=$$(basename "$$relative"); \
-				destination="$(AGENT_HOME)/.agents/skills/$$skill"; \
-				install -d -m 0755 -o $(UID) -g $(GID) "$$destination"; \
-				install -m 0644 -o $(UID) -g $(GID) "/tmp/harness-extras/$$relative/SKILL.md" "$$destination/SKILL.md"; \
-				if [ -f "/tmp/harness-extras/$$relative/resources.list" ]; then \
-					while IFS= read -r resource || [ -n "$$resource" ]; do \
-						[ -n "$$resource" ] || continue; \
-						case "$$resource" in /*|..|../*|*/../*|*/..) echo "Invalid skill resource: $$resource" >&2; exit 1;; esac; \
-						source="/tmp/harness-extras/$$relative/$$resource"; \
-						[ -f "$$source" ] && [ ! -L "$$source" ] || { echo "Invalid skill resource: $$resource" >&2; exit 1; }; \
-						install -d -m 0755 -o $(UID) -g $(GID) "$$(dirname "$$destination/$$resource")"; \
-						install -m 0644 -o $(UID) -g $(GID) "$$source" "$$destination/$$resource"; \
-					done < "/tmp/harness-extras/$$relative/resources.list"; \
-				fi; \
-			done < /tmp/harness-extras/agent-skills.list'
-	@echo "Installed harness context and reference docs in volume $(AGENTHOME)"
-
-install-agent-tmux: volumes
-	docker run --rm \
-		--user 0:0 \
-		--mount type=volume,src="$(AGENTHOME)",target="$(AGENT_HOME)" \
-		--mount type=bind,src="$(AGENT_TMUX_SOURCE)",target=/tmp/agent-tmux.conf,readonly \
-		--mount "type=bind,src=$(REPO_DIR)/scripts/install-agent-tmux.sh,target=/tmp/install-agent-tmux.sh,readonly" \
-		$(AGENT_IMAGE) sh /tmp/install-agent-tmux.sh \
-			/tmp/agent-tmux.conf "$(AGENT_TMUX_DEST)" "$(UID)" "$(GID)"
-
-install:
-	@mkdir -p "$(INSTALL_DIR)"
-	@set -e; for script in $(INSTALL_SCRIPTS); do \
-		install -m 0755 "$(REPO_DIR)/bin/$$script" "$(INSTALL_DIR)/$$script"; \
-		echo "Installed $(INSTALL_DIR)/$$script"; \
-	done
-	@mkdir -p "$(INSTALL_DIR)/run-shell.d"
-	@set -e; for hook in "$(REPO_DIR)"/extras/*/run-shell.d/*.sh; do \
-		[ -f "$$hook" ] || continue; \
-		install -m 0644 "$$hook" "$(INSTALL_DIR)/run-shell.d/"; \
-	done
-	@set -e; for script in "$(REPO_DIR)"/extras/*/host-bin/*; do \
-		[ -f "$$script" ] || continue; \
-		install -m 0755 "$$script" "$(INSTALL_DIR)/$$(basename "$$script")"; \
-	done
-	@echo "Add $(INSTALL_DIR) to PATH if needed"
-
-networks:
-	@docker network inspect $(AGENT_INTERNAL_NETWORK) >/dev/null 2>&1 || docker network create --internal $(AGENT_INTERNAL_NETWORK)
-	@docker network inspect $(PROXY_UPSTREAM_NETWORK) >/dev/null 2>&1 || docker network create $(PROXY_UPSTREAM_NETWORK)
-
 egress-proxy-build:
 	docker build -t $(EGRESS_PROXY_IMAGE) -f $(PROXY_DOCKERFILE) $(REPO_DIR)
 
-egress-proxy-up: networks
-	@docker rm -f $(EGRESS_PROXY_CONTAINER) >/dev/null 2>&1 || true
-	docker run -d \
-		--name $(EGRESS_PROXY_CONTAINER) \
-		--network $(PROXY_UPSTREAM_NETWORK) \
-		--mount type=bind,src="$(SQUID_CONF)",target=/etc/squid/squid.conf,readonly \
-		$(EGRESS_PROXY_IMAGE)
-	docker network connect $(AGENT_INTERNAL_NETWORK) $(EGRESS_PROXY_CONTAINER)
+.PHONY: egress-go-verify
+
+.DEFAULT_GOAL := help
+.PHONY: help volumes init-volumes install-agent-pi migrate-agent-pi install-agent-tmux install-agent-context install networks egress-proxy-up egress-proxy-down egress-proxy-logs egress-init egress-verify egress-go-verify clean
+help:
+	@printf "%s\n" "Make: builds, checks and Public API caches only." "Supported targets: build, egress-proxy-build" "Lifecycle: fenced --help; retired targets fail without touching resources."
+
+volumes:
+	@printf "%s\n" "volumes is retired. Select a manifest explicitly: fenced create/start/stop --env NAME or fenced service start/stop/status --env NAME SERVICE. No legacy resource is touched." >&2; exit 2
+
+init-volumes:
+	@printf "%s\n" "init-volumes is retired. Select a manifest explicitly: fenced create/start/stop --env NAME or fenced service start/stop/status --env NAME SERVICE. No legacy resource is touched." >&2; exit 2
+
+install-agent-pi:
+	@printf "%s\n" "install-agent-pi is retired. New private homes are prepared by fenced create --env NAME. Existing homes are updated explicitly inside their session; no home is changed here." >&2; exit 2
+
+migrate-agent-pi:
+	@printf "%s\n" "migrate-agent-pi is retired. New private homes are prepared by fenced create --env NAME. Existing homes are updated explicitly inside their session; no home is changed here." >&2; exit 2
+
+install-agent-tmux:
+	@printf "%s\n" "install-agent-tmux is retired. New private homes are prepared by fenced create --env NAME. Existing homes are updated explicitly inside their session; no home is changed here." >&2; exit 2
+
+install-agent-context:
+	@printf "%s\n" "install-agent-context is retired. Guidance is generated at fenced shell --env NAME from the manifest." >&2; exit 2
+
+install:
+	@printf "%s\n" "install is retired. Run ./fenced install from the reviewed checkout." >&2; exit 2
+
+networks:
+	@printf "%s\n" "networks is retired. Select a manifest explicitly: fenced create/start/stop --env NAME or fenced service start/stop/status --env NAME SERVICE. No legacy resource is touched." >&2; exit 2
+
+egress-proxy-up:
+	@printf "%s\n" "egress-proxy-up is retired. Select a manifest explicitly: fenced create/start/stop --env NAME or fenced service start/stop/status --env NAME SERVICE. No legacy resource is touched." >&2; exit 2
 
 egress-proxy-down:
-	-docker stop $(EGRESS_PROXY_CONTAINER)
-	-docker rm $(EGRESS_PROXY_CONTAINER)
+	@printf "%s\n" "egress-proxy-down is retired. Select a manifest explicitly: fenced create/start/stop --env NAME or fenced service start/stop/status --env NAME SERVICE. No legacy resource is touched." >&2; exit 2
 
 egress-proxy-logs:
-	docker exec -it $(EGRESS_PROXY_CONTAINER) sh -lc 'touch /var/log/squid/access.log /var/log/squid/cache.log && tail -n +1 -f /var/log/squid/access.log /var/log/squid/cache.log'
+	@printf "%s\n" "egress-proxy-logs is retired. Legacy default-resource logs are retired. fenced plan --env NAME and fenced service status --env NAME provide diagnostics, not log streaming." >&2; exit 2
 
-egress-init: networks egress-proxy-up
+egress-init:
+	@printf "%s\n" "egress-init is retired. Select a manifest explicitly: fenced create/start/stop --env NAME or fenced service start/stop/status --env NAME SERVICE. No legacy resource is touched." >&2; exit 2
 
-egress-verify: egress-init
-	@echo "Checking approved destination via proxy..."
-	docker run --rm --network $(AGENT_INTERNAL_NETWORK) \
-		-e HTTPS_PROXY=http://$(EGRESS_PROXY_CONTAINER):3128 \
-		-e HTTP_PROXY=http://$(EGRESS_PROXY_CONTAINER):3128 \
-		curlimages/curl:8.12.1 -sSI https://api.openai.com >/dev/null
-	@echo "Approved destination succeeded"
-	@echo "Checking denied destination via proxy..."
-	@if docker run --rm --network $(AGENT_INTERNAL_NETWORK) \
-		-e HTTPS_PROXY=http://$(EGRESS_PROXY_CONTAINER):3128 \
-		-e HTTP_PROXY=http://$(EGRESS_PROXY_CONTAINER):3128 \
-		curlimages/curl:8.12.1 -fsSI https://example.com >/dev/null; then \
-		echo "Denied destination unexpectedly succeeded" >&2; \
-		exit 1; \
-	else \
-		echo "Denied destination correctly blocked"; \
-	fi
+egress-verify:
+	@printf "%s\n" "egress-verify is retired. Run fenced check --env NAME." >&2; exit 2
 
-.PHONY: egress-go-verify
 egress-go-verify:
-	docker run --rm --network $(AGENT_INTERNAL_NETWORK) --read-only \
-		--tmpfs /tmp:rw,mode=1777 \
-		-e HTTPS_PROXY=http://$(EGRESS_PROXY_CONTAINER):3128 \
-		-e HTTP_PROXY=http://$(EGRESS_PROXY_CONTAINER):3128 \
-		-e HOME=/tmp -e GOPATH=/tmp/go -e GOCACHE=/tmp/build-cache \
-		-e GOMODCACHE=/tmp/go/pkg/mod \
-		-e GOPROXY=https://proxy.golang.org -e GOSUMDB=sum.golang.org \
-		-e GOTOOLCHAIN=local $(AGENT_IMAGE) sh -ec '\
-		curl -fsS https://sum.golang.org/lookup/golang.org/x/text@v0.14.0 >/dev/null; \
-		go mod download -json golang.org/x/text@v0.14.0; \
-		code=$$(curl -sS -o /dev/null -w "%{http_connect}" https://example.com 2>/dev/null || true); \
-		test "$$code" = 403'
+	@printf "%s\n" "egress-go-verify is retired. Run fenced check --env NAME --go." >&2; exit 2
 
 clean:
-	-docker volume rm $(AGENTHOME)
-	-docker volume rm $(GOMODCACHE)
+	@printf "%s\n" "clean is retired. Review fenced plan --env NAME; explicit fenced delete --env NAME --purge retires private environment data. Shared caches use fenced pool." >&2; exit 2

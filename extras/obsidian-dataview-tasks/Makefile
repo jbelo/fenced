@@ -6,12 +6,11 @@ CODEX_SKILLS_DIR ?= $(HOME)/.codex/skills
 
 .PHONY: help obsidian-dv-tasks-skill-install
 
+
+.DEFAULT_GOAL := help
+.PHONY: help obsidian-dv-tasks-skill-install
 help:
-	@echo "make -f extras/obsidian-dataview-tasks/Makefile obsidian-dv-tasks-skill-install [CODEX_SKILLS_DIR=$(CODEX_SKILLS_DIR)]"
+	@printf "%s\n" "Make: builds, checks and Public API caches only." "Supported targets: " "Lifecycle: fenced --help; retired targets fail without touching resources."
 
 obsidian-dv-tasks-skill-install:
-	@test -d "$(OBSIDIAN_DV_TASKS_SKILL_SOURCE)" || (echo "error: missing skill source: $(OBSIDIAN_DV_TASKS_SKILL_SOURCE)" >&2; exit 1)
-	@test ! -e "$(CODEX_SKILLS_DIR)/$(OBSIDIAN_DV_TASKS_SKILL_NAME)" || (echo "error: skill already exists: $(CODEX_SKILLS_DIR)/$(OBSIDIAN_DV_TASKS_SKILL_NAME)" >&2; exit 1)
-	@mkdir -p "$(CODEX_SKILLS_DIR)"
-	cp -R "$(OBSIDIAN_DV_TASKS_SKILL_SOURCE)" "$(CODEX_SKILLS_DIR)/$(OBSIDIAN_DV_TASKS_SKILL_NAME)"
-	@echo "Installed $(OBSIDIAN_DV_TASKS_SKILL_NAME) to $(CODEX_SKILLS_DIR)/$(OBSIDIAN_DV_TASKS_SKILL_NAME)"
+	@printf "%s\n" "obsidian-dv-tasks-skill-install is retired. Declare context folders/skills in the manifest; generated guidance replaces legacy home installation." >&2; exit 2

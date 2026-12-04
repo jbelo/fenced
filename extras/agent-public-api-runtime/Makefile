@@ -12,15 +12,6 @@ PUBLIC_API_JAR ?= $(PUBLIC_API_SOURCE)/modules/backend/target/public-api.jar
 .DEFAULT_GOAL := help
 .PHONY: cassandra-init-idstore cassandra-init-public-api help agent-java-build agent-java-check public-api-build public-api-jar-check
 
-help:
-	@echo "make -f extras/agent-public-api-runtime/Makefile cassandra-init-idstore [PUBLIC_API_SOURCE=/path/to/repo]"
-	@echo "make -f extras/agent-public-api-runtime/Makefile cassandra-init-public-api [PUBLIC_API_SOURCE=/path/to/repo]"
-	@echo "Java-only agent extension for host-built Public API uberjars. No service is started automatically."
-	@echo "make -f extras/agent-public-api-runtime/Makefile agent-java-build"
-	@echo "make -f extras/agent-public-api-runtime/Makefile agent-java-check"
-	@echo "make -f extras/agent-public-api-runtime/Makefile public-api-build [PUBLIC_API_SOURCE=/path/to/repo]"
-	@echo "make -f extras/agent-public-api-runtime/Makefile public-api-jar-check [PUBLIC_API_JAR=/path/to/public-api.jar]"
-
 agent-java-build:
 	docker build --build-arg "BASE_IMAGE=$(AGENT_IMAGE)" \
 		$(if $(JAVA_IMAGE),--build-arg "JAVA_IMAGE=$(JAVA_IMAGE)") \
@@ -45,8 +36,14 @@ public-api-jar-check:
 		"$(AGENT_JAVA_IMAGE)" java -Xmx1g -jar /app/public-api.jar --help
 
 # Apply application schemas to an existing Cassandra service; no container is started.
+
+.DEFAULT_GOAL := help
+.PHONY: help cassandra-init-idstore cassandra-init-public-api
+help:
+	@printf "%s\n" "Make: builds, checks and Public API caches only." "Supported targets: agent-java-build, agent-java-check, public-api-build, public-api-jar-check" "Lifecycle: fenced --help; retired targets fail without touching resources."
+
 cassandra-init-idstore:
-	bash "$(EXTRA_DIR)/scripts/init-schema.sh" idstore "$(CASSANDRA_CONTAINER)" "$(CASSANDRA_WAIT_ATTEMPTS)" "$(PUBLIC_API_SOURCE)"
+	@printf "%s\n" "cassandra-init-idstore is retired. Declare cassandra.init in the manifest; fenced create --env NAME, then fenced service init cassandra --env NAME." >&2; exit 2
 
 cassandra-init-public-api:
-	bash "$(EXTRA_DIR)/scripts/init-schema.sh" public-api "$(CASSANDRA_CONTAINER)" "$(CASSANDRA_WAIT_ATTEMPTS)" "$(PUBLIC_API_SOURCE)"
+	@printf "%s\n" "cassandra-init-public-api is retired. Declare cassandra.init in the manifest; fenced create --env NAME, then fenced service init cassandra --env NAME." >&2; exit 2

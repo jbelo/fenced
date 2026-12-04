@@ -19,75 +19,44 @@ KMS_FRA_DOCKER_RUN_EXTRA ?=
 
 .PHONY: help kms-image-build kms-cluster-sync kms-check kms-gva-up kms-fra-up kms-up kms-gva-down kms-fra-down kms-down kms-gva-logs kms-fra-logs kms-status
 
+
+.DEFAULT_GOAL := help
+.PHONY: help kms-image-build kms-cluster-sync kms-check kms-gva-up kms-fra-up kms-up kms-gva-down kms-fra-down kms-down kms-gva-logs kms-fra-logs kms-status
 help:
-	@echo "make -f extras/kms/Makefile kms-image-build [KMS_SOURCE=path] [KMS_FDB_ARCH=aarch64]"
-	@echo "make -f extras/kms/Makefile kms-cluster-sync"
-	@echo "make -f extras/kms/Makefile kms-gva-up | kms-fra-up | kms-up"
-	@echo "make -f extras/kms/Makefile kms-gva-down | kms-fra-down | kms-down"
-	@echo "make -f extras/kms/Makefile kms-gva-logs | kms-fra-logs | kms-status"
+	@printf "%s\n" "Make: builds, checks and Public API caches only." "Supported targets: " "Lifecycle: fenced --help; retired targets fail without touching resources."
 
 kms-image-build:
-	@test -f "$(KMS_SOURCE)/Earthfile" || { echo "error: KMS_SOURCE has no Earthfile: $(KMS_SOURCE)" >&2; exit 1; }
-	cd "$(KMS_SOURCE)" && earthly \
-		--build-arg FDB_VERSION="$(KMS_FDB_VERSION)" \
-		--build-arg FDB_ARCH="$(KMS_FDB_ARCH)" \
-		+kms-image-build-local
+	@printf "%s\n" "kms-image-build is retired. Use the kms-run skill and native processes inside fenced shell --env NAME; no KMS container lifecycle remains." >&2; exit 2
 
 kms-cluster-sync:
-	@docker inspect "$(FDB_CONTAINER)" >/dev/null || { echo "error: FoundationDB container is unavailable: $(FDB_CONTAINER)" >&2; exit 1; }
-	@mkdir -p "$(dir $(KMS_FDB_CLUSTER_FILE))"
-	docker cp "$(FDB_CONTAINER):$(FDB_CLUSTER_SOURCE)" "$(KMS_FDB_CLUSTER_FILE)"
-	@echo "Copied FoundationDB cluster file to $(KMS_FDB_CLUSTER_FILE)"
+	@printf "%s\n" "kms-cluster-sync is retired. Use the kms-run skill and native processes inside fenced shell --env NAME; no KMS container lifecycle remains." >&2; exit 2
 
 kms-check:
-	@docker image inspect "$(KMS_IMAGE)" >/dev/null || { echo "error: KMS image is unavailable: $(KMS_IMAGE); run kms-image-build" >&2; exit 1; }
-	@docker network inspect "$(AGENT_INTERNAL_NETWORK)" >/dev/null || { echo "error: agent network is unavailable: $(AGENT_INTERNAL_NETWORK); run make networks" >&2; exit 1; }
-	@test -f "$(KMS_CONFIG_DIR)/gva2.yaml" -a -f "$(KMS_CONFIG_DIR)/fra1.yaml" || { echo "error: missing KMS zone config in $(KMS_CONFIG_DIR)" >&2; exit 1; }
-	@test -d "$(KMS_SECRETS_DIR)" || { echo "error: KMS secrets directory is unavailable: $(KMS_SECRETS_DIR)" >&2; exit 1; }
-	@test -f "$(KMS_SECRETS_DIR)/$(KMS_ROOT_KEY_ID)" || { echo "error: KMS root key file $(KMS_ROOT_KEY_ID) is missing from $(KMS_SECRETS_DIR)" >&2; exit 1; }
-	@test -s "$(KMS_FDB_CLUSTER_FILE)" || { echo "error: FoundationDB cluster file is missing: $(KMS_FDB_CLUSTER_FILE); run kms-cluster-sync" >&2; exit 1; }
-	@if grep -Eq '@(127\.0\.0\.1|localhost):' "$(KMS_FDB_CLUSTER_FILE)"; then \
-		echo "error: FoundationDB cluster file points to localhost, which is unreachable from KMS containers" >&2; \
-		exit 1; \
-	fi
+	@printf "%s\n" "kms-check is retired. Use the kms-run skill and native processes inside fenced shell --env NAME; no KMS container lifecycle remains." >&2; exit 2
 
-kms-gva-up: kms-check
-	@docker rm -f "$(KMS_GVA_CONTAINER)" >/dev/null 2>&1 || true
-	docker run -d \
-		--name "$(KMS_GVA_CONTAINER)" \
-		--network "$(AGENT_INTERNAL_NETWORK)" \
-		--mount "type=bind,src=$(KMS_CONFIG_DIR)/gva2.yaml,target=/etc/kms/config.yaml,readonly" \
-		--mount "type=bind,src=$(KMS_SECRETS_DIR),target=/etc/kms/secrets,readonly" \
-		--mount "type=bind,src=$(KMS_FDB_CLUSTER_FILE),target=/etc/kms/fdb.cluster,readonly" \
-		$(KMS_GVA_DOCKER_RUN_EXTRA) \
-		"$(KMS_IMAGE)" -f /etc/kms/config.yaml
+kms-gva-up:
+	@printf "%s\n" "kms-gva-up is retired. Use the kms-run skill and native processes inside fenced shell --env NAME; no KMS container lifecycle remains." >&2; exit 2
 
-kms-fra-up: kms-check
-	@docker rm -f "$(KMS_FRA_CONTAINER)" >/dev/null 2>&1 || true
-	docker run -d \
-		--name "$(KMS_FRA_CONTAINER)" \
-		--network "$(AGENT_INTERNAL_NETWORK)" \
-		--mount "type=bind,src=$(KMS_CONFIG_DIR)/fra1.yaml,target=/etc/kms/config.yaml,readonly" \
-		--mount "type=bind,src=$(KMS_SECRETS_DIR),target=/etc/kms/secrets,readonly" \
-		--mount "type=bind,src=$(KMS_FDB_CLUSTER_FILE),target=/etc/kms/fdb.cluster,readonly" \
-		$(KMS_FRA_DOCKER_RUN_EXTRA) \
-		"$(KMS_IMAGE)" -f /etc/kms/config.yaml
+kms-fra-up:
+	@printf "%s\n" "kms-fra-up is retired. Use the kms-run skill and native processes inside fenced shell --env NAME; no KMS container lifecycle remains." >&2; exit 2
 
-kms-up: kms-gva-up kms-fra-up
+kms-up:
+	@printf "%s\n" "kms-up is retired. Use the kms-run skill and native processes inside fenced shell --env NAME; no KMS container lifecycle remains." >&2; exit 2
 
 kms-gva-down:
-	-docker rm -f "$(KMS_GVA_CONTAINER)"
+	@printf "%s\n" "kms-gva-down is retired. Use the kms-run skill and native processes inside fenced shell --env NAME; no KMS container lifecycle remains." >&2; exit 2
 
 kms-fra-down:
-	-docker rm -f "$(KMS_FRA_CONTAINER)"
+	@printf "%s\n" "kms-fra-down is retired. Use the kms-run skill and native processes inside fenced shell --env NAME; no KMS container lifecycle remains." >&2; exit 2
 
-kms-down: kms-gva-down kms-fra-down
+kms-down:
+	@printf "%s\n" "kms-down is retired. Use the kms-run skill and native processes inside fenced shell --env NAME; no KMS container lifecycle remains." >&2; exit 2
 
 kms-gva-logs:
-	docker logs -f "$(KMS_GVA_CONTAINER)"
+	@printf "%s\n" "kms-gva-logs is retired. Use the kms-run skill and native processes inside fenced shell --env NAME; no KMS container lifecycle remains." >&2; exit 2
 
 kms-fra-logs:
-	docker logs -f "$(KMS_FRA_CONTAINER)"
+	@printf "%s\n" "kms-fra-logs is retired. Use the kms-run skill and native processes inside fenced shell --env NAME; no KMS container lifecycle remains." >&2; exit 2
 
 kms-status:
-	docker ps -a --filter "name=^/$(KMS_GVA_CONTAINER)$$" --filter "name=^/$(KMS_FRA_CONTAINER)$$"
+	@printf "%s\n" "kms-status is retired. Use the kms-run skill and native processes inside fenced shell --env NAME; no KMS container lifecycle remains." >&2; exit 2

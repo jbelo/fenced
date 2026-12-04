@@ -13,52 +13,32 @@ AGENT_INTERNAL_NETWORK ?= go-agent-internal-net
 .DEFAULT_GOAL := help
 .PHONY: help networks cassandra-up cassandra-ready cassandra-cqlsh cassandra-logs cassandra-status cassandra-down cassandra-clean-data
 
+
+.DEFAULT_GOAL := help
+.PHONY: help networks cassandra-up cassandra-down cassandra-ready cassandra-cqlsh cassandra-logs cassandra-status cassandra-clean-data
 help:
-	@echo "make -f extras/cassandra/Makefile cassandra-up"
-	@echo "make -f extras/cassandra/Makefile cassandra-ready"
-	@echo "make -f extras/cassandra/Makefile cassandra-cqlsh | cassandra-logs | cassandra-status"
-	@echo "make -f extras/cassandra/Makefile cassandra-down"
-	@echo "make -f extras/cassandra/Makefile cassandra-clean-data CONFIRM_DELETE=$(CASSANDRA_DATA_VOLUME)"
+	@printf "%s\n" "Make: builds, checks and Public API caches only." "Supported targets: " "Lifecycle: fenced --help; retired targets fail without touching resources."
 
 networks:
-	$(MAKE) -C "$(ROOT_DIR)" networks AGENT_INTERNAL_NETWORK="$(AGENT_INTERNAL_NETWORK)"
+	@printf "%s\n" "networks is retired. Select a manifest explicitly: fenced create/start/stop --env NAME or fenced service start/stop/status --env NAME SERVICE. No legacy resource is touched." >&2; exit 2
 
-cassandra-up: networks
-	@docker volume inspect "$(CASSANDRA_DATA_VOLUME)" >/dev/null 2>&1 || docker volume create "$(CASSANDRA_DATA_VOLUME)"
-	@if docker container inspect "$(CASSANDRA_CONTAINER)" >/dev/null 2>&1; then \
-		docker start "$(CASSANDRA_CONTAINER)"; \
-	else \
-		docker run -d \
-			--name "$(CASSANDRA_CONTAINER)" \
-			--network "$(AGENT_INTERNAL_NETWORK)" \
-			--mount "type=volume,src=$(CASSANDRA_DATA_VOLUME),target=/var/lib/cassandra" \
-			-e CASSANDRA_CLUSTER_NAME=public_api \
-			-e CASSANDRA_ENDPOINT_SNITCH=GossipingPropertyFileSnitch \
-			-e CASSANDRA_DC=datacenter1 \
-			-e CASSANDRA_NUM_TOKENS=1 \
-			-e "JVM_OPTS=-Xms$(CASSANDRA_HEAP) -Xmx$(CASSANDRA_HEAP) -Dcassandra.skip_wait_for_gossip_to_settle=0 -Dcassandra.initial_token=0" \
-			--ulimit nofile=65536:65536 \
-			$(CASSANDRA_DOCKER_RUN_EXTRA) \
-			"$(CASSANDRA_IMAGE)"; \
-	fi
-
-cassandra-ready:
-	bash "$(EXTRA_DIR)/scripts/wait-ready.sh" "$(CASSANDRA_CONTAINER)" "$(CASSANDRA_WAIT_ATTEMPTS)"
-
-cassandra-cqlsh:
-	docker exec -it "$(CASSANDRA_CONTAINER)" cqlsh
-
-cassandra-logs:
-	docker logs -f "$(CASSANDRA_CONTAINER)"
-
-cassandra-status:
-	docker ps -a --filter "name=^/$(CASSANDRA_CONTAINER)$$"
+cassandra-up:
+	@printf "%s\n" "cassandra-up is retired. Select a manifest explicitly: fenced create/start/stop --env NAME or fenced service start/stop/status --env NAME SERVICE. No legacy resource is touched." >&2; exit 2
 
 cassandra-down:
-	@if docker container inspect "$(CASSANDRA_CONTAINER)" >/dev/null 2>&1; then \
-		docker stop -t 60 "$(CASSANDRA_CONTAINER)" && docker rm "$(CASSANDRA_CONTAINER)"; \
-	fi
+	@printf "%s\n" "cassandra-down is retired. Select a manifest explicitly: fenced create/start/stop --env NAME or fenced service start/stop/status --env NAME SERVICE. No legacy resource is touched." >&2; exit 2
+
+cassandra-ready:
+	@printf "%s\n" "cassandra-ready is retired. Select a manifest explicitly: fenced create/start/stop --env NAME or fenced service start/stop/status --env NAME SERVICE. No legacy resource is touched." >&2; exit 2
+
+cassandra-cqlsh:
+	@printf "%s\n" "cassandra-cqlsh is retired. Use the generated connection skill/client environment in fenced shell --env NAME." >&2; exit 2
+
+cassandra-logs:
+	@printf "%s\n" "cassandra-logs is retired. Legacy default-resource logs are retired. fenced plan --env NAME and fenced service status --env NAME provide diagnostics, not log streaming." >&2; exit 2
+
+cassandra-status:
+	@printf "%s\n" "cassandra-status is retired. Select a manifest explicitly: fenced create/start/stop --env NAME or fenced service start/stop/status --env NAME SERVICE. No legacy resource is touched." >&2; exit 2
 
 cassandra-clean-data:
-	@test -n "$(CASSANDRA_DATA_VOLUME)" && test "$(CONFIRM_DELETE)" = "$(CASSANDRA_DATA_VOLUME)" || { echo "Set CONFIRM_DELETE=$(CASSANDRA_DATA_VOLUME) to permanently delete this volume." >&2; exit 1; }
-	docker volume rm "$(CASSANDRA_DATA_VOLUME)"
+	@printf "%s\n" "cassandra-clean-data is retired. Review fenced plan --env NAME; explicit fenced delete --env NAME --purge retires private environment data. Shared caches use fenced pool." >&2; exit 2

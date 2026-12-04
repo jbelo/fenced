@@ -5,7 +5,7 @@ in containers, image rebuild, or new network permission is needed. Python 3.9+ a
 host Git are required. Existing host setup skills continue to support host-only use;
 the installed agent skills implement the container handoff.
 
-Install with `make install`; refresh skills with `make install-agent-context`.
+Install with `./fenced install` from the reviewed checkout; refresh skills with generated manifest session guidance.
 The authoritative container skills and host command are maintained in this extra.
 
 The agent supplies the exact host command, including the required `apply` action

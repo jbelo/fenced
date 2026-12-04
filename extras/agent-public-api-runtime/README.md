@@ -13,7 +13,7 @@ This extra owns `cassandra-init-idstore` and `cassandra-init-public-api`, which
 apply schemas from `PUBLIC_API_SOURCE` to an existing Cassandra container.
 The Cassandra extra itself only manages the database lifecycle and readiness.
 
-`make install-agent-context` installs the [public-api-run skill](skills/public-api-run/SKILL.md)
+generated manifest session guidance installs the [public-api-run skill](skills/public-api-run/SKILL.md)
 at `$HOME/.agents/skills/public-api-run/SKILL.md` in the agent home. The agent can
 use it to launch the prepared JAR, keep output in tmux, and check the HTTP listener.
 When explicitly requested, it can also prepare ignored local runtime configuration
@@ -84,7 +84,7 @@ The JAR persists in the shared checkout. No extra volume, dependency download
 access, Docker socket or automatic service lifecycle is required by this extra.
 Runtime calls to external services still require an explicitly permitted route.
 
-`make install-agent-context` refreshes the runtime image awareness in agent home.
+generated manifest session guidance refreshes the runtime image awareness in agent home.
 Host build/provisioning instructions stay in this README and `SETUP.md`.
 
 ## Generated manifest guidance
