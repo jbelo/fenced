@@ -97,9 +97,11 @@ class Docker:
                         raise ValueError()
                 except (KeyError, TypeError, ValueError, AttributeError) as exc:
                     raise InspectionError('malformed Docker resource identity') from exc
-                # Discard all non-identity fields before comparing or reporting.
+                # Retain only identity and the nonsecret proxy layout discriminator.
                 result.append({'kind': kind, 'name': name, 'docker_id': resource_id,
                                'labels': labels or {}, 'status': status})
+                if kind=='container' and (labels or {}).get(PREFIX+'role')=='egress':
+                    result[-1]['policy_layout']='legacy' if any(v.get('Destination')=='/etc/squid/squid.conf' for v in raw.get('Mounts',[])) else 'directory'
         return sorted(result, key=lambda r: (r['kind'], r['name'], r['docker_id']))
 
 
@@ -160,6 +162,7 @@ def observe(environment, manifest, state, pools, docker=None):
                 session_ids.add(session_id)
                 sessions.append({'session_id': session_id, 'environment_id': owner_id,
                                  'name': name, 'id': raw['docker_id'], 'role': role, 'status': raw['status'],
+                                 'launch_digest': labels.get(PREFIX + 'launch-digest'),
                                  'active': raw['status'] not in ('exited', 'dead')})
             except (model.Error, ValueError, TypeError, AttributeError):
                 conflicts.append(name + ': invalid or unowned session identity')
@@ -204,6 +207,11 @@ def observe(environment, manifest, state, pools, docker=None):
         if resource['owner'].startswith('pool:') and (resource['kind'], resource['name']) not in pool_resources:
             conflicts.append(resource['name'] + ': pool-labelled resource missing from independent registry')
     warnings = []
+    if record:
+        from fenced_impact import changes
+        if any(c['action'] in ('reload','fence-restart') for c in changes(record['manifest'],manifest)) and any(
+                r.get('policy_layout')=='legacy' and r['labels'].get(PREFIX+'environment-id')==env_id for r in current):
+            warnings.append('legacy single-file proxy: online policy migration blocked; operator decision required; policy unchanged')
     if state['runtime'] and state['runtime']['daemon_id'] != runtime['daemon_id']:
         warnings.append('Docker daemon identity changed; persistent resource ownership was rechecked')
     observations = {'version': 1, 'runtime': manifest['runtime'], 'complete': True, 'resources': resources}

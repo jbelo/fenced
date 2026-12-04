@@ -59,6 +59,9 @@
                 install -m 0644 ${./host/lib/fenced_home_setup.py} "$out/lib/fenced_home_setup.py"
                 mkdir -p "$out/lib/home-setup"
                 ${lib.concatMapStrings (path: "install -m 0644 ${path} $out/lib/home-setup/${builtins.baseNameOf path}\n") [ ./scripts/install-agent-pi.sh ./scripts/pi-managed-layout.sh ./scripts/install-agent-tmux.sh ./scripts/pi-version ./config/tmux.conf ]}
+                install -m 0644 ${./host/lib/fenced_impact.py} "$out/lib/fenced_impact.py"
+                install -m 0644 ${./host/lib/fenced_launch.py} "$out/lib/fenced_launch.py"
+                install -m 0644 ${./host/lib/fenced_reconcile.py} "$out/lib/fenced_reconcile.py"
                 install -m 0644 ${./host/lib/fenced_home_import.py} "$out/lib/fenced_home_import.py"
                 install -m 0644 ${./host/lib/fenced_guidance.py} "$out/lib/fenced_guidance.py"
                 mkdir -p "$out/lib/guidance-extras"

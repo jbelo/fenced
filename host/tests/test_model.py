@@ -156,7 +156,7 @@ class ModelTests(unittest.TestCase):
         p = self.load()
         for key, value, expected in [('runtime', {'context': 'other'}, 'new-environment-required'),
                                       ('storage', {'agenthome': 'private', 'gomodcache': 'shared:team'}, 'new-environment-required'),
-                                      ('image', {'reference': 'other', 'tools': []}, 'in-place'),
+                                      ('image', {'reference': 'other', 'tools': []}, 'new-sessions-only'),
                                       ('egress', {'mode': 'proxy'}, 'in-place')]:
             after = copy.deepcopy(p); after[key] = value
             self.assertEqual(m.changes(p, after)[0]['class'], expected)
@@ -350,7 +350,7 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(m.changes(p, after), [{'field': 'workspace', 'class': 'new-environment-required'}])
         after = copy.deepcopy(p)
         after['workspace']['writable'] = []
-        self.assertEqual(m.changes(p, after), [{'field': 'workspace', 'class': 'in-place'}])
+        self.assertEqual(m.changes(p, after), [{'field': 'workspace', 'class': 'new-sessions-only'}])
 
     def test_plan_uses_injected_descriptors_without_catalog(self):
         desc = {'test-service': {'modes': ['managed'], 'tools': ['test-cli'], 'data': True, 'versioned': False}}

@@ -977,10 +977,10 @@ cover admission and failure cases; live integration evidence is tracked in the t
 checkpoint.
 
 Apply edits with `stop [--sessions]`, edit the manifest, `create`, then `start` or
-`shell`. Create refuses reconciliation while the started marker, running services,
-or active sessions remain. Image/tools and writable-grant edits update the applied
-snapshot; egress edits regenerate policy and recreate the stopped proxy so it mounts
-the new policy inode. Proxy/none transitions add/remove only stopped non-data
+`shell`. Capability and proxy mode/image edits still refuse reconciliation while the started
+marker, running services, or active sessions remain. The accepted partial-reconciliation
+section below supersedes this for proxy rule edits and image/tools/writable templates: apply
+those with `create` while sessions and other services remain running. Proxy/none transitions add/remove only stopped non-data
 resources. Egress edits preserve the internal network, environment UUID and private volume IDs.
 First gateway enrollment of a base environment may recreate its stopped internal
 network/proxy with explicit IPv4 IPAM; environment UUID and data volumes remain.
@@ -1712,8 +1712,8 @@ directories remain forbidden context sources. All skill validation still applies
 
 `fenced plan` defaults to three human-readable bullets: observed state and changes
 with their model classes; conflicts/warnings and required operator actions; resulting
-managed skill names. Resource reconciliation reminds the operator to stop the
-environment and exit sessions first. This does not assess readiness or authorize
+managed skill names. Per-change impacts identify affected components and session cohorts. Unsupported
+online changes explicitly require stopping the environment and sessions first. This does not assess readiness or authorize
 mutation. `fenced plan --json` returns the full existing live envelope with unchanged
 exit codes. Machine readers must use `--json`; `fenced model plan [--live]` and
 `validate` retain their existing JSON output.
@@ -1843,7 +1843,52 @@ is cleaned up with it. An explicit user dotfile that later changes PATH still ha
 normal shell precedence; Fenced does not rewrite it. Images with different login
 startup rules must source /etc/profile.d for this contract.
 
-## Per-component reconciliation — proposal for owner review (2026-12-04)
+## Per-component reconciliation — accepted (2026-12-04)
+
+
+**Delivery split:** slice 1 implements the shared impact/launch metadata, online
+proxy rule edits, and future-session template edits. Capability settings/add/remove,
+including start policy, and proxy mode/image changes still require stop; their plan
+entries say so. Service-only reconciliation and affected-session consent are slice 2.
+The table below is the accepted complete contract, subject to this delivery boundary.
+
+Slice 1 wire additions: offline/live `plan.impact[]` contains `field`, `components`,
+`action`, `session_impact` (`none`, `stale`, `breaking`), `stop_required` and `reason`.
+The live envelope adds `session_impact[]` with session UUID/name, impact/reason and
+`retained_writable` (paths or `unknown`). Unknown launch metadata is reported breaking;
+this never licenses altering a legacy session. Provably session-independent proxy
+rule edits and future-session-only template edits may still proceed without touching
+it. Legacy grants remain unknown and are never claimed revoked.
+
+Version-1 `launch.json` stores environment/session UUIDs, resolved image ID, public
+manifest template and its digest, **actual** writable grants (including story narrowing),
+required services, guidance source digest and proxy endpoint; the container label
+`io.fenced.launch-digest` is its canonical JSON SHA-256. Capability public configuration
+in the template is the conservative launch contract until slice-2 adapter declarations.
+It contains no resolved environment/credentials. Cleanup follows the guide bundle.
+
+Slice 1 uses the existing version-1 record's manifest as component projections: commit
+`manifest.egress` only after acknowledgement; commit the full session template last.
+The create journal's `online.version=1` stores source/target, exact proxy identity,
+immutable image IDs,
+run intent, restrictive flag and prepared/fenced/published/installed/verified/committed
+phases. Retry must restore the same resolved images and target. Pending operations
+remain a recovery conflict in plan and close new-session admission. Stop/delete first
+check session consent, then finish the pending policy in stopped form; never restart
+the old broader policy. Legacy single-file proxies currently refuse rule edits before any mutation (live plan
+reports the blocker too): the supported Docker auto-IPAM backend cannot preserve their
+addresses across replacement. The accepted one-time migration below remains an
+**unmet acceptance gate**, pending an owner decision; no broader or changed-endpoint
+fallback is implemented.
+
+The supported single-worker Squid runs foreground as PID 1: additive reload sends
+SIGHUP to the exact container (Squid's `-k` command rejects PID 1). A loopback-only
+manager request compares the target marker, complete ordered access program and all
+its ACL definitions, accepting only known-equivalent normalized forms. An explicit
+logformat avoids Squid 5.7 bug 5344 in its configuration report. A failed reload or
+unproved acknowledgement falls back to SIGKILL/restart of that proxy alone. A failed
+restart acknowledgement leaves it stopped with pending intent. This is not a
+zero-disconnection guarantee. Policy generations stay protected until purge.
 
 Extend `create` to reconcile while started; do not add `apply`. Preserve identity
 rules (runtime, storage, workspace root, existing capability mode). Plan and executor
@@ -1890,8 +1935,10 @@ existing codes. Sessions never get rewritten variables, mounts or home files.
 Use a protected directory bind for immutable generated policy files plus an atomic
 current-file replacement. Migrate the old single-file bind by replacing only the
 proxy once, reporting connection reset; preserve its internal DNS and address so
-existing session proxy clients can reconnect. Reserve/recheck that address under the
-lock; conflicts refuse rather than silently change it beneath old clients.
+existing session proxy clients can reconnect. Allocate the stopped replacement under the lock and verify both exact saved addresses
+before start (auto-IPAM networks do not accept explicit `--ip`). A different or occupied
+address leaves the replacement stopped and recovery-required; never silently change
+the endpoint beneath old clients. No forwarding occurs during this allocation.
 Pure additions are proven conservatively by normalized rule-set inclusion (old allow
 entries and exact TCP host/port pairs remain present). Any deletion, mode/image change
 or uncertain comparison takes the restrictive path; no optimistic wildcard reasoning.
@@ -1938,8 +1985,9 @@ container to snapshot; labels + UUID + derived name still determine session owne
 not this file. No session-launch operation journal or global sessions registry.
 Crash before container creation leaves an orphan snapshot cleaned only after complete
 inventory confirms absence; crash after creation is recoverable from labels/digest.
-Plan remains read-only. Missing/legacy snapshots mean unknown compatibility: conservatively
-include them for breaking contract changes, warn for session-template-only changes.
+Plan remains read-only. Missing/legacy snapshots mean unknown/breaking compatibility;
+never infer their grants or claim they have been revoked. Session-independent updates
+leave those sessions untouched and report the uncertainty.
 
 Granted capability ≠ proven actual use. Treat every session launched with a contract
 as a potential consumer, even without `--require-service`; do not infer safety from

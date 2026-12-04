@@ -171,7 +171,7 @@ def load(directory, filename, manifest, writable):
         model.string(runtime['daemon_id'])
         model.require(type(runtime['started']) is bool, 'started must be boolean')
     if operation is not None:
-        _version(operation, ('environment_id', 'operation_id', 'verb', 'target_digest', 'target_manifest', 'phase', 'steps'), ('source_manifest', 'retirement_record', 'home_setup'))
+        _version(operation, ('environment_id', 'operation_id', 'verb', 'target_digest', 'target_manifest', 'phase', 'steps'), ('source_manifest', 'retirement_record', 'home_setup', 'online'))
         if 'home_setup' in operation:
             model.require(operation['verb']=='create' and operation['home_setup'] in ('fresh','import'), 'invalid home setup intent')
         model.identifier(operation['environment_id'])
@@ -195,6 +195,9 @@ def load(directory, filename, manifest, writable):
                 'reconciliation journal cannot change environment identity')
             candidates.update((r['kind'], r['name'], r['role']) for r in model.desired(filename.stem, source)
                               if r['owner'] == 'environment')
+        if 'online' in operation:
+            from fenced_reconcile import validate
+            validate(operation)
         seen = set()
         for step in operation['steps']:
             model.fields(step, ('action', 'role', 'kind', 'name', 'creation_id', 'prior_id', 'result_id', 'status'))

@@ -365,7 +365,7 @@ def changes(before, after):
     result = []
     for key in sorted(set(before) | set(after)):
         if before.get(key) != after.get(key):
-            if key in ('context', 'feedback', 'guidance'):
+            if key in ('context', 'feedback', 'guidance', 'image') or (key == 'workspace' and before[key]['root'] == after[key]['root']):
                 result.append({'field': key, 'class': 'new-sessions-only'})
                 continue
             identity_change = key in ('runtime', 'storage') or (key == 'workspace' and before[key]['root'] != after[key]['root'])
@@ -518,10 +518,12 @@ def plan(environment, manifest, record=None, observations=None, session=None, po
         statuses = {v['status'] for v in (automatic or containers)}
         state = ('created' if not statuses or statuses == {'created'} else 'running' if statuses == {'running'}
                  else 'stopped' if statuses == {'stopped'} else 'partial')
+    from fenced_impact import changes as impacts
     requirements = sorted({t.format(version=c.get('version', '')) for key, c in manifest['capabilities'].items() for t in descriptors[key]['tools']})
     return {'version': 1, 'name': environment, 'environment_id': environment_id,
             'identity_action': 'reuse-recorded-uuid' if environment_id else 'allocate-uuid-on-explicit-create',
             'state': state, 'manifest': manifest, 'resources': resources, 'changes': diff,
+            'impact': impacts(before, manifest),
             'retained': [r for k, r in records.items() if k not in expected and r['kind'] == 'volume'],
             'removed_resources': [r for k, r in records.items() if k not in expected],
             'conflicts': conflicts, 'requires_new_environment': any(c['class'] == 'new-environment-required' for c in diff),

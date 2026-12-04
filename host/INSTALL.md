@@ -158,7 +158,12 @@ of initial migration. This operation imports only the home, not database volumes
 and `--profile`/`--state-dir` now return guidance without reading or converting profiles.
 Use `init` → `create` (with `--for-import` if importing) → optional `import-home` → `start` → `shell --env NAME`.
 Use `shell --env NAME --story PATH` for a story and `host-shell` for host tools.
-Image/service edits use the manifest, followed by stop and create reconciliation.
+Image/tools and writable-grant edits use the manifest followed by `fenced create`;
+existing sessions keep their original image and mounts, including removed writable
+grants. Proxy allow/TCP rule edits also apply through `create` while sessions run.
+Rule removals cut existing proxy connections at confirmed proxy quiescence.
+Capability edits and proxy mode/image changes still require stop before create.
+Use `fenced plan` to preview affected components, sessions and retained grants.
 `exec`, `doctor` and `install` remain available. Existing Makefile launchers are
 unchanged until their separate retirement; do not mix their resources with manifests.
 

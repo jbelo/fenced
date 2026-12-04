@@ -38,6 +38,8 @@ class FakeDocker:
             values.append({'kind': kind, 'name': name, 'docker_id': raw['Name'] if kind == 'volume' else raw['Id'],
                            'labels': copy.deepcopy(raw['Config']['Labels'] if kind == 'container' else raw['Labels']),
                            'status': raw['State']['Status'] if kind == 'container' else 'created'})
+            if kind=='container' and raw['Config']['Labels'].get(o.PREFIX+'role')=='egress':
+                values[-1]['policy_layout']='legacy' if any(v.get('Destination')=='/etc/squid/squid.conf' for v in raw.get('Mounts',[])) else 'directory'
         return sorted(values, key=lambda x:(x['kind'], x['name']))
     def inspect(self, kind, names):
         return [copy.deepcopy(next(raw for (k,n), raw in self.objects.items() if k == kind and
@@ -57,8 +59,8 @@ class FakeDocker:
                     if a == '--mount':
                         parts = dict(v.split('=',1) if '=' in v else (v,True) for v in args[i+1].split(','))
                         mounts.append({'Type':parts['type'], 'Name':parts['src'] if parts['type']=='volume' else '', 'Source':parts['src'], 'Destination':parts['dst'], 'RW': not parts.get('readonly')})
-                raw.update(Image=next(a for a in args if a.startswith('sha256:')), Config={'Entrypoint':[args[args.index('--entrypoint')+1]] if '--entrypoint' in args else None,'Cmd':list(args[args.index(next(a for a in args if a.startswith('sha256:')))+1:]),'Labels':labels,'User':args[args.index('--user')+1] if '--user' in args else ''},
-                           HostConfig={'Privileged':False,'ReadonlyRootfs':'--read-only' in args,
+                raw.update(Image=next(a for a in args if a.startswith('sha256:')), Config={'Env':[args[i+1] for i,a in enumerate(args) if a=='--env'],'Entrypoint':[args[args.index('--entrypoint')+1]] if '--entrypoint' in args else None,'Cmd':list(args[args.index(next(a for a in args if a.startswith('sha256:')))+1:]),'Labels':labels,'User':args[args.index('--user')+1] if '--user' in args else ''},
+                           HostConfig={'SecurityOpt':[args[i+1] for i,a in enumerate(args) if a=='--security-opt'],'Privileged':False,'ReadonlyRootfs':'--read-only' in args,
                              'CapDrop':['ALL'] if '--cap-drop' in args else [],
                              'Tmpfs':dict(args[i+1].split(':',1) for i,a in enumerate(args) if a=='--tmpfs')}, Mounts=mounts,
                            State={'Status':'created','Running':False,'ExitCode':0}, NetworkSettings={'Networks':{network:{'IPAMConfig':{'IPv4Address':args[args.index('--ip')+1]} if '--ip' in args else {}}}})
@@ -76,7 +78,7 @@ class FakeDocker:
         if action == 'start':
             raw['State'].update(Status='exited' if '--attach' in args else 'running', Running='--attach' not in args)
         elif action == 'unpause': raw['State'].update(Status='running',Running=True)
-        elif action == 'stop': raw['State'].update(Status='exited',Running=False)
+        elif action in ('stop','kill'): raw['State'].update(Status='exited',Running=False)
         elif action == 'rm': del self.objects[kind,raw['Name']]
         else: raise AssertionError((kind,action,args))
         return ''
@@ -201,8 +203,8 @@ class EnvironmentTests(unittest.TestCase):
         stable={r['role']:r['id'] for r in record['resources'] if r['role'] in ('internal','agenthome','gomodcache')}
         proxy=self.docker.objects['container',m.resource_name('dev','egress')]['Id']
         self.manifest['egress']['allow']=['new.example'];self.edit_manifest();self.execute('create')
-        self.assertNotEqual(proxy,self.docker.objects['container',m.resource_name('dev','egress')]['Id'])
-        self.assertIn('new.example',(self.instance().directory/'squid.conf').read_text())
+        self.assertEqual(proxy,self.docker.objects['container',m.resource_name('dev','egress')]['Id'])
+        self.assertIn('new.example',(self.instance().directory/'egress-policies/squid.conf').read_text())
         self.execute('start');self.execute('stop')
         self.manifest['egress']={'mode':'none'};self.edit_manifest();self.execute('create')
         self.assertFalse(any(k[0]=='container' for k in self.docker.objects))
@@ -214,15 +216,15 @@ class EnvironmentTests(unittest.TestCase):
     def test_reconcile_requires_stop_and_rejects_identity_change(self):
         self.execute('create');self.execute('start')
         self.manifest['workspace']['writable']=[];self.edit_manifest();before=len(self.docker.calls)
-        with self.assertRaisesRegex(e.Conflict,'stop'):self.execute('create')
-        self.assertEqual(before,len(self.docker.calls));self.execute('stop');self.execute('create')
+        self.execute('create')
+        self.assertEqual(before,len(self.docker.calls));self.execute('stop')
         self.manifest['runtime']['context']='different';self.edit_manifest();before=len(self.docker.calls)
         with self.assertRaisesRegex(e.Conflict,'identity-breaking'):self.execute('create')
         self.assertEqual(before,len(self.docker.calls))
 
     def test_reconcile_resumes_after_remove_and_after_new_proxy(self):
         self.proxy();self.execute('create')
-        self.manifest['egress']['allow']=['new.example'];self.edit_manifest()
+        self.manifest['egress']['image']='proxy:changed';self.edit_manifest()
         original=self.docker.call
         def interrupted(kind,action,*args,**kw):
             value=original(kind,action,*args,**kw)
@@ -239,7 +241,7 @@ class EnvironmentTests(unittest.TestCase):
 
     def test_pending_reconciliation_refuses_new_active_service(self):
         self.proxy();self.execute('create')
-        self.manifest['egress']['allow']=['new.example'];self.edit_manifest()
+        self.manifest['egress']['image']='proxy:changed';self.edit_manifest()
         self.docker.fail_after='egress'
         with self.assertRaises(o.InspectionError):self.execute('create')
         raw=self.docker.objects['container',m.resource_name('dev','egress')]

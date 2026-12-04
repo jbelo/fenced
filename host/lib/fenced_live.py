@@ -69,10 +69,13 @@ def plan(filename, writable=(), pool_directory=None, session=None, docker=None):
             conflicts.append('home preparation incomplete; retry create')
         if snapshot['operation']:
             conflicts.append('pending ' + snapshot['operation']['verb'] + ' operation; recovery required')
+        conflicts.extend(w for w in warnings if w.startswith('legacy single-file proxy:'))
         result = {'version': 1, 'name': filename.stem, 'runtime': runtime, 'complete': True,
                   'observations': observed, 'plan': inner, 'sessions': sessions,
                   'pending_operation': snapshot['operation'], 'readiness': 'not-assessed', 'guidance': guidance,
                   'warnings': warnings, 'conflicts': sorted(set(conflicts)), 'executable': False}
+        from fenced_launch import reports
+        result['session_impact'] = reports(directory, roots, sessions, manifest, inner['impact'] if inner else [])
         code = 3 if result['conflicts'] or (inner and inner['requires_new_environment']) else 0
     return result, code
 
@@ -87,16 +90,23 @@ def summary(result):
     actions.extend(c['notice'] for c in changes if c.get('notice'))
     if plan and plan['requires_new_environment']:
         actions.append('create a new environment; identity-breaking edits cannot be reconciled')
-    elif plan and any(c['class'] not in ('new-sessions-only',) for c in changes):
+    elif plan and not plan['environment_id']:
+        actions.append('run create, then start (or shell)')
+    elif plan and any(c['stop_required'] for c in plan.get('impact', [])):
         if plan['environment_id']:
             actions.append('stop the environment and exit active sessions before create reconciles resource edits')
         else:
             actions.append('run create, then start (or shell)')
     elif plan and state_name == 'retained':
         actions.append('run create to reuse retained resources before start or shell')
-    elif changes:
-        actions.append('changes apply to new sessions only')
+    elif changes and not result.get('conflicts'):
+        actions.append('run create to apply affected components; existing sessions continue')
+        if all(c['class']=='new-sessions-only' for c in changes):actions.append('new sessions only; old launch grants remain until exit')
     actions.extend('warning: ' + w for w in result.get('warnings', []))
+    for item in (plan or {}).get('impact', []):
+        actions.append(item['field'] + ': ' + item['action'] + ' [' + ','.join(item['components']) + ']; sessions ' + item['session_impact'] + ('; '+item['reason'] if item.get('reason') else ''))
+    for item in result.get('session_impact', []):
+        if item['impact'] != 'none': actions.append(item['name'] + ': ' + item['impact'] + '; retained writable grants=' + str(item['retained_writable']))
     skills = result.get('guidance', {}).get('skills', [])
     return '\n'.join([
         '- ' + result['name'] + ' [' + state_name + ']: ' + (change_text or ('no manifest changes' if plan else 'plan unavailable')),

@@ -106,7 +106,7 @@ def generate(args):
         if os.path.exists(temporary): os.unlink(temporary)
 
 
-def squid_policy(manifest):
+def legacy_squid_policy(manifest):
     egress = manifest['egress']
     m.require(egress['mode'] == 'proxy', 'proxy policy requires proxy mode')
     lines = ['http_port 3128', 'shutdown_lifetime 1 seconds', 'cache_effective_user proxy', 'acl web_ports port 80 443',
@@ -119,6 +119,11 @@ def squid_policy(manifest):
         lines += [f'acl tcp_host_{i} dstdomain {forward["host"]}', f'acl tcp_port_{i} port {forward["port"]}',
                   f'http_access allow CONNECT tcp_host_{i} tcp_port_{i}']
     return '\n'.join([*lines, 'http_access deny all', ''])
+
+
+def squid_policy(manifest):
+    from fenced_reconcile import policy
+    return policy(manifest)
 
 
 class Docker(observer.Docker):
@@ -302,11 +307,16 @@ class Environment:
                     require(set(raw['NetworkSettings']['Networks']) == {self.resource('internal')['name'], self.resource('upstream')['name']},
                             'proxy network attachments changed')
                     mounts = [v for v in raw['Mounts'] if v.get('Type') != 'tmpfs']
-                    require(len(mounts) == 1 and mounts[0]['Source'] == str(self.directory / 'squid.conf') and
-                            mounts[0]['Destination'] == '/etc/squid/squid.conf' and not mounts[0]['RW'], 'proxy policy mount changed')
+                    require(len(mounts) == 1 and not mounts[0]['RW'] and (
+                        (mounts[0]['Source'] == str(self.directory / 'squid.conf') and mounts[0]['Destination'] == '/etc/squid/squid.conf') or
+                        (mounts[0]['Source'] == str(self.directory / 'egress-policies') and mounts[0]['Destination'] == '/etc/fenced-egress')), 'proxy policy mount changed')
+                    require(not hc.get('RestartPolicy', {}).get('Name') or hc['RestartPolicy']['Name']=='no', 'proxy auto-restart must be disabled')
         if self.manifest['egress']['mode'] == 'proxy':
-            path = self.directory / 'squid.conf'; state.check_path(path, self.roots)
-            require(path.read_text() == squid_policy(self.manifest), 'generated proxy policy changed; refusing startup')
+            raw=self.docker.inspect('container',[self.resource('egress')['id']])[0]
+            modern=any(v.get('Destination')=='/etc/fenced-egress' for v in raw['Mounts'])
+            if modern:require(raw['Config'].get('Entrypoint')==['squid'] and raw['Config'].get('Cmd')==['-N','-f','/etc/fenced-egress/squid.conf'],'proxy startup command changed')
+            path = self.directory / ('egress-policies/squid.conf' if modern else 'squid.conf'); state.check_path(path, self.roots)
+            require(path.read_text() == (squid_policy(self.manifest) if modern else legacy_squid_policy(self.manifest)), 'generated proxy policy changed; refusing startup')
 
     def create(self, credentials=None, for_import=False):
         import fenced_home_setup
@@ -314,6 +324,12 @@ class Environment:
             setup=fenced_home_setup.receipt(self)
             require((setup and setup["mode"]=="import") or (self.snapshot["operation"] or {}).get("home_setup")=="import", "--for-import requires a new empty home; existing homes are unchanged")
         self.preflight()
+        from fenced_reconcile import run as online_create
+        from fenced_impact import online
+        if self.snapshot['operation'] and 'online' in self.snapshot['operation']:
+            return online_create(self)
+        if self.record and not self.snapshot['operation'] and not m.retained_record(self.record) and online(self.record['manifest'],self.manifest):
+            return online_create(self)
         if m.retained_record(self.record) and not self.snapshot['operation']:
             self.check_retained_networks(self.record['resources'])
         raw = self.docker.scan()
@@ -406,15 +422,21 @@ class Environment:
             resources = [r for r in self.record['resources'] if not (r['kind'] == step['kind'] and r['id'] == step['prior_id'])]
             self.save('record', {**self.record, 'resources': resources})
         if self.manifest['egress']['mode'] == 'proxy':
+            kept=next((r for r in self.record['resources'] if r['role']=='egress'),None)
+            legacy=bool(kept and any(v.get('Destination')=='/etc/squid/squid.conf'
+                for v in self.docker.inspect('container',[kept['id']])[0]['Mounts']))
+            text=legacy_squid_policy(self.manifest) if legacy else squid_policy(self.manifest)
             policy = self.directory / 'squid.conf'
             if policy.exists():
                 state.check_path(policy, self.roots)
-                allowed = {squid_policy(self.manifest)}
+                allowed = {squid_policy(self.manifest),legacy_squid_policy(self.manifest)}
                 source = journal.get('source_manifest', self.manifest)
-                if source['egress']['mode'] == 'proxy': allowed.add(squid_policy(source))
+                if source['egress']['mode'] == 'proxy': allowed.update((squid_policy(source),legacy_squid_policy(source)))
                 require(source['egress']['mode'] == 'none' or policy.read_text() in allowed, 'proxy policy mismatch')
-            if not policy.exists() or policy.read_text() != squid_policy(self.manifest):
-                atomic(policy, squid_policy(self.manifest))
+            if not policy.exists() or policy.read_text() != text:
+                atomic(policy, text)
+            from fenced_reconcile import prepare
+            prepare(self,self.manifest,publish=True)
         # Reconcile only exact journaled creations; unexpected labelled objects still block.
         for step in journal['steps']:
             if step['action'] != 'create': continue
@@ -519,8 +541,8 @@ class Environment:
                              '--read-only', '--user', 'proxy', '--cap-drop', 'ALL',
                              '--tmpfs', '/var/log/squid:rw,mode=1777', '--tmpfs', '/var/spool/squid:rw,mode=1777',
                              '--tmpfs', '/run:rw,mode=1777',
-                             '--mount', f'type=bind,src={self.directory / "squid.conf"},dst=/etc/squid/squid.conf,readonly',
-                             self.images['egress'])
+                             '--mount', f'type=bind,src={self.directory / "egress-policies"},dst=/etc/fenced-egress,readonly',
+                             '--entrypoint','squid',self.images['egress'],'-N','-f','/etc/fenced-egress/squid.conf')
 
     def ephemeral(self, script, *, root=False, network=None, volumes=False, readonly_volumes=False):
         uid = str(uuid.uuid4()); name = m.resource_name(self.name, 'session', uid)
@@ -586,6 +608,15 @@ class Environment:
             f'else test -z "$(ls -A {v})"; printf %s {token} > {v}/.fenced-owner; '
             f'chown {os.getuid()}:{os.getgid()} {v}; fi' for v, token in tokens)
         self.ephemeral(script, root=True, volumes=True)
+        self.verify_image_tools()
+        for r in observed['resources']:
+            if r['kind'] == 'container' and r['status'] != 'running' and not self.on_demand(r['role']):
+                self.docker.call('container', 'start', r['id'])
+        self.ready()
+        self.marker(True)
+        return {'name': self.name, 'started': True}
+
+    def verify_image_tools(self):
         declared = set()
         for key in self.manifest['capabilities']:
             adapter = self.adapters[key]
@@ -594,12 +625,6 @@ class Environment:
         tools = ['bash', 'curl', 'tmux'] + [t for t in self.manifest['image']['tools'] if t not in declared]
         require(all(re.fullmatch(r'[a-zA-Z0-9_.+-]+', tool) for tool in tools), 'unsupported tool declaration for base environment')
         self.ephemeral('; '.join('command -v ' + shlex.quote(tool) + ' >/dev/null' for tool in tools))
-        for r in observed['resources']:
-            if r['kind'] == 'container' and r['status'] != 'running' and not self.on_demand(r['role']):
-                self.docker.call('container', 'start', r['id'])
-        self.ready()
-        self.marker(True)
-        return {'name': self.name, 'started': True}
 
     def session_raw(self, cid):
         """A competing shell/stop may remove this exact session, never its replacement."""
@@ -658,6 +683,8 @@ class Environment:
                     'retained internal network has a container reference; release it before retry')
 
     def delete(self, sessions=False, purge=False):
+        from fenced_reconcile import teardown_pending
+        teardown_pending(self, sessions, 'delete')
         with self.applied():
             observed, active, plan = self.observation(permit_pending=True)
             self.require_sessions(active, sessions, 'delete')
@@ -727,6 +754,11 @@ class Environment:
         cleanup(self, identity)
         import fenced_home_setup
         fenced_home_setup.purge(self)
+        policy_dir=self.directory/'egress-policies'
+        state.check_path(policy_dir,self.roots,directory=True)
+        if policy_dir.exists():
+            import shutil
+            shutil.rmtree(policy_dir)
         for filename in ('squid.conf', 'home-import.json', 'home-setup.json', 'record.json', 'runtime.json'):
             path = self.directory / filename
             state.check_path(path, self.roots)
@@ -756,6 +788,8 @@ class Environment:
                 f'; exit them or run fenced {action} --env {self.name} --sessions (terminates agents/tmux)')
 
     def stop(self, sessions=False):
+        from fenced_reconcile import teardown_pending
+        teardown_pending(self, sessions, 'stop')
         with self.applied(): return self._stop(sessions)
 
     def _stop(self, sessions=False, missing_ok=(), release=True):
@@ -902,8 +936,10 @@ class Environment:
         session_host = self.session_host(uid)
         directory = guidance.bundle(self, uid, prepared)
         session_path, profile = self.session_path(directory)
+        from fenced_launch import write as launch_snapshot
+        launch_digest = launch_snapshot(self, directory, uid, required_services, prepared, writes)
         args = ['container', 'create', '--name', name, *self.labels('session', session=uid),
-                '--interactive', '--tty', '--user', f'{os.getuid()}:{os.getgid()}', '--read-only', '--cap-drop', 'ALL',
+                '--label', observer.PREFIX + 'launch-digest=' + launch_digest, '--interactive', '--tty', '--user', f'{os.getuid()}:{os.getgid()}', '--read-only', '--cap-drop', 'ALL',
                 '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:rw,mode=1777', '--tmpfs', '/run:rw',
                 '--network', self.resource('internal')['name'], '--mount', f'type=bind,src={root},dst=/workspace,readonly',
                 '--workdir', '/workspace/' + str(selected.relative_to(root)), '--env', 'HOME=/home/agent',
