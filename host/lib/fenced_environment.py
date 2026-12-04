@@ -324,20 +324,28 @@ class Environment:
             setup=fenced_home_setup.receipt(self)
             require((setup and setup["mode"]=="import") or (self.snapshot["operation"] or {}).get("home_setup")=="import", "--for-import requires a new empty home; existing homes are unchanged")
         self.preflight()
+        if self.record:
+            require(not any(c['class']=='new-environment-required' for c in m.changes(self.record['manifest'],self.manifest)),
+                    'identity-breaking manifest change; create a new environment')
         from fenced_reconcile import run as online_create
-        from fenced_impact import online
+        from fenced_impact import online, fully_stopped
+        migrate_proxy = False
         if self.snapshot['operation'] and 'online' in self.snapshot['operation']:
             return online_create(self)
-        if self.record and not self.snapshot['operation'] and not m.retained_record(self.record) and online(self.record['manifest'],self.manifest):
-            return online_create(self)
+        if self.record and not self.snapshot['operation'] and not m.retained_record(self.record):
+            observed, sessions, _ = self.observation()
+            saved = next((r for r in self.record['resources'] if r['role']=='egress'), None)
+            if saved and self.manifest['egress']['mode']=='proxy':
+                raw_proxy = self.docker.inspect('container',[saved['id']])[0]
+                legacy = any(v.get('Destination')=='/etc/squid/squid.conf' for v in raw_proxy['Mounts'])
+                migrate_proxy = legacy and fully_stopped(self.snapshot, observed['resources'], sessions)
+            if not migrate_proxy and online(self.record['manifest'],self.manifest):
+                return online_create(self)
         if m.retained_record(self.record) and not self.snapshot['operation']:
             self.check_retained_networks(self.record['resources'])
         raw = self.docker.scan()
         desired = [r for r in m.desired(self.name, self.manifest) if r['owner'] == 'environment']
-        if self.record:
-            require(not any(c['class'] == 'new-environment-required' for c in m.changes(self.record['manifest'], self.manifest)),
-                    'identity-breaking manifest change; create a new environment')
-        else:
+        if not self.record:
             # Check all name collisions before allocating identity.
             targets = {(r['kind'], r['name']) for r in desired}
             require(not any((r['kind'], r['name']) in targets for r in raw), 'foreign resource name collision; no resources adopted')
@@ -349,7 +357,7 @@ class Environment:
             require(journal['verb'] == 'create' and journal['target_digest'] == state.manifest_digest(self.manifest), 'different operation pending')
         else:
             observed, sessions, plan = self.observation()
-            changed = m.resource_manifest(self.record['manifest']) != m.resource_manifest(self.manifest)
+            changed = migrate_proxy or m.resource_manifest(self.record['manifest']) != m.resource_manifest(self.manifest)
             if changed:
                 require(not any(r['active'] for r in sessions) and
                         not any(r['kind'] == 'container' and r['status'] == 'running' for r in observed['resources']) and
@@ -365,7 +373,7 @@ class Environment:
                 return {'name': self.name, 'created': False}
             removals = []
             target_roles = {r['role'] for r in desired}
-            egress_changed = self.record['manifest']['egress'] != self.manifest['egress']
+            egress_changed = migrate_proxy or self.record['manifest']['egress'] != self.manifest['egress']
             replace_roles = set().union(*(self.adapters[key].replacement_roles() for key in self.manifest['capabilities']))
             for r in reversed(self.record['resources']):
                 if r['kind'] == 'volume' and r['role'] not in target_roles: continue
@@ -380,11 +388,12 @@ class Environment:
                        'phase': 'pending', 'steps': removals + [dict(action='create', role=r['role'], kind=r['kind'], name=r['name'],
                          creation_id=str(uuid.uuid4()), prior_id=None, result_id=None, status='pending') for r in desired
                          if r['role'] not in saved_roles or r['role'] in removed_roles]}
+            if migrate_proxy: journal['proxy_policy_migration'] = True
             if 'agenthome' not in saved_roles:
                 journal['home_setup'] = 'import' if for_import else 'fresh'
             self.save('operation', journal)
         if for_import: require(journal.get('home_setup')=='import', '--for-import cannot change existing setup intent')
-        if journal.get('source_manifest', self.manifest) != self.manifest:
+        if journal.get('proxy_policy_migration') or journal.get('source_manifest', self.manifest) != self.manifest:
             # Recheck on retries too: a pending journal never authorizes replacing
             # resources beneath a session or service started outside this executor.
             inventory = self.docker.scan()

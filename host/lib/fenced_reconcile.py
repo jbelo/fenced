@@ -143,7 +143,7 @@ def begin(env):
     changed=source['egress']!=target['egress']
     raw=env.docker.inspect('container',[env.resource('egress')['id']])[0] if changed else None
     legacy=bool(raw and any(v.get('Destination')=='/etc/squid/squid.conf' for v in raw['Mounts']))
-    require(not legacy,'legacy single-file proxy: online policy migration is blocked because Docker auto-IPAM cannot preserve its address; policy unchanged, operator migration decision required')
+    require(not legacy,impact.migration_message(env.name))
     if source['image']!=target['image']:env.verify_image_tools()
     if changed:validate_policy(env,target)
     value=dict(version=1,phase='prepared',proxy_id=raw['Id'] if raw else None,running=bool(raw and raw['State']['Running']),

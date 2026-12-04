@@ -207,11 +207,10 @@ def observe(environment, manifest, state, pools, docker=None):
         if resource['owner'].startswith('pool:') and (resource['kind'], resource['name']) not in pool_resources:
             conflicts.append(resource['name'] + ': pool-labelled resource missing from independent registry')
     warnings = []
-    if record:
-        from fenced_impact import changes
-        if any(c['action'] in ('reload','fence-restart') for c in changes(record['manifest'],manifest)) and any(
-                r.get('policy_layout')=='legacy' and r['labels'].get(PREFIX+'environment-id')==env_id for r in current):
-            warnings.append('legacy single-file proxy: online policy migration blocked; operator decision required; policy unchanged')
+    if record and manifest['egress']['mode']=='proxy':
+        from fenced_impact import migration_message
+        if any(r.get('policy_layout')=='legacy' and r['labels'].get(PREFIX+'environment-id')==env_id for r in current):
+            warnings.append(migration_message(environment))
     if state['runtime'] and state['runtime']['daemon_id'] != runtime['daemon_id']:
         warnings.append('Docker daemon identity changed; persistent resource ownership was rechecked')
     observations = {'version': 1, 'runtime': manifest['runtime'], 'complete': True, 'resources': resources}

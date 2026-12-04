@@ -69,7 +69,22 @@ def plan(filename, writable=(), pool_directory=None, session=None, docker=None):
             conflicts.append('home preparation incomplete; retry create')
         if snapshot['operation']:
             conflicts.append('pending ' + snapshot['operation']['verb'] + ' operation; recovery required')
-        conflicts.extend(w for w in warnings if w.startswith('legacy single-file proxy:'))
+        legacy = [w for w in warnings if w.startswith('legacy single-file proxy:')]
+        if legacy and inner and not snapshot['operation']:
+            from fenced_impact import fully_stopped
+            stopped=fully_stopped(snapshot,observed['resources'],sessions)
+            rule_edit=any(c['action'] in ('reload','fence-restart') for c in inner['impact'])
+            if stopped:
+                for item in inner['impact']:
+                    if item['action'] in ('reload','fence-restart'):
+                        item['action']='configure-during-migration'
+                        item['reason']='Target rules are included in the stopped proxy replacement.'
+            inner['impact'].append(dict(field='proxy.policy_layout',components=['egress'],action='migrate-policy-layout',
+                session_impact='none',stop_required=not stopped,
+                reason='Recreate only the fully stopped proxy with a directory-mounted policy; run create, then start. UUID and volumes retained.' if stopped else legacy[0]))
+            inner['changes'].append(dict(field='proxy.policy_layout',**{'class':'in-place'}))
+            if stopped:warnings=[w for w in warnings if w not in legacy]
+            elif rule_edit:conflicts.extend(legacy)
         result = {'version': 1, 'name': filename.stem, 'runtime': runtime, 'complete': True,
                   'observations': observed, 'plan': inner, 'sessions': sessions,
                   'pending_operation': snapshot['operation'], 'readiness': 'not-assessed', 'guidance': guidance,

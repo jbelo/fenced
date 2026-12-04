@@ -171,7 +171,7 @@ def load(directory, filename, manifest, writable):
         model.string(runtime['daemon_id'])
         model.require(type(runtime['started']) is bool, 'started must be boolean')
     if operation is not None:
-        _version(operation, ('environment_id', 'operation_id', 'verb', 'target_digest', 'target_manifest', 'phase', 'steps'), ('source_manifest', 'retirement_record', 'home_setup', 'online'))
+        _version(operation, ('environment_id', 'operation_id', 'verb', 'target_digest', 'target_manifest', 'phase', 'steps'), ('source_manifest', 'retirement_record', 'home_setup', 'online', 'proxy_policy_migration'))
         if 'home_setup' in operation:
             model.require(operation['verb']=='create' and operation['home_setup'] in ('fresh','import'), 'invalid home setup intent')
         model.identifier(operation['environment_id'])
@@ -219,6 +219,11 @@ def load(directory, filename, manifest, writable):
                     model.string(step[key])
             if step['creation_id'] is not None:
                 model.identifier(step['creation_id'])
+        if 'proxy_policy_migration' in operation:
+            model.require(operation['proxy_policy_migration'] is True and operation['verb']=='create' and
+                          operation['target_manifest']['egress']['mode']=='proxy' and 'online' not in operation and
+                          {s['action'] for s in operation['steps'] if s['role']=='egress'}=={'remove','create'},
+                          'invalid proxy policy migration intent')
         if retirement is not None:
             model.require(operation['target_manifest'] == record['manifest'] and
                           all(s['action'] == 'remove' and s['status'] == 'complete' for s in operation['steps']) and

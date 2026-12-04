@@ -1875,11 +1875,24 @@ run intent, restrictive flag and prepared/fenced/published/installed/verified/co
 phases. Retry must restore the same resolved images and target. Pending operations
 remain a recovery conflict in plan and close new-session admission. Stop/delete first
 check session consent, then finish the pending policy in stopped form; never restart
-the old broader policy. Legacy single-file proxies currently refuse rule edits before any mutation (live plan
-reports the blocker too): the supported Docker auto-IPAM backend cannot preserve their
-addresses across replacement. The accepted one-time migration below remains an
-**unmet acceptance gate**, pending an owner decision; no broader or changed-endpoint
-fallback is implemented.
+the old broader policy.
+
+**Legacy layout migration (owner decision, 2026-12-04):** `create` automatically replaces
+an existing single-file proxy with the directory layout when the environment is fully
+stopped: started marker clear, no running services and no active sessions. No flag or
+extra command, and no manifest edit, is required. Only the proxy is replaced; environment
+UUID, networks and volumes/data remain. Its address may change because nothing is
+running. Migration uses ordinary create removal/creation steps plus the durable
+`proxy_policy_migration: true` flag; every retry rechecks the fully stopped condition,
+even when source and target manifests are identical. Exact old ID and creation UUID
+checks continue to govern crash recovery; unrelated occupants are never adopted.
+
+Online rule edits against the legacy mount still refuse before mutation. `plan` and the
+error direct the operator to stop once (`fenced stop --env NAME --sessions`), run
+`fenced create --env NAME`, then `fenced start --env NAME`; subsequent rule edits apply
+live. A stopped live plan includes a `proxy.policy_layout` / `migrate-policy-layout`
+step even for an unchanged manifest. After migration that step disappears.
+
 
 The supported single-worker Squid runs foreground as PID 1: additive reload sends
 SIGHUP to the exact container (Squid's `-k` command rejects PID 1). A loopback-only
@@ -1933,12 +1946,8 @@ existing codes. Sessions never get rewritten variables, mounts or home files.
 ### Egress publication and revocation boundary
 
 Use a protected directory bind for immutable generated policy files plus an atomic
-current-file replacement. Migrate the old single-file bind by replacing only the
-proxy once, reporting connection reset; preserve its internal DNS and address so
-existing session proxy clients can reconnect. Allocate the stopped replacement under the lock and verify both exact saved addresses
-before start (auto-IPAM networks do not accept explicit `--ip`). A different or occupied
-address leaves the replacement stopped and recovery-required; never silently change
-the endpoint beneath old clients. No forwarding occurs during this allocation.
+current-file replacement. The one-time legacy single-file migration follows the fully
+stopped contract above; it never replaces the endpoint beneath running clients.
 Pure additions are proven conservatively by normalized rule-set inclusion (old allow
 entries and exact TCP host/port pairs remain present). Any deletion, mode/image change
 or uncertain comparison takes the restrictive path; no optimistic wildcard reasoning.

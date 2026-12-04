@@ -164,6 +164,11 @@ grants. Proxy allow/TCP rule edits also apply through `create` while sessions ru
 Rule removals cut existing proxy connections at confirmed proxy quiescence.
 Capability edits and proxy mode/image changes still require stop before create.
 Use `fenced plan` to preview affected components, sessions and retained grants.
+
+Legacy proxy policy layout is upgraded automatically by `create` once the environment
+is fully stopped. Run `fenced stop --env NAME --sessions`, `fenced create --env NAME`,
+then `fenced start --env NAME` once. This preserves the environment identity and data;
+the stopped proxy address may change. Afterward allow/TCP rule edits apply live.
 `exec`, `doctor` and `install` remain available. Existing Makefile launchers are
 unchanged until their separate retirement; do not mix their resources with manifests.
 

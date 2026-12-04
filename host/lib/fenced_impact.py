@@ -63,3 +63,15 @@ def session_report(launch, target, effects):
     stale=before!=template(target)
     return dict(impact='breaking' if breaking else 'stale' if stale else 'none',
                 reason='Changed endpoint, identity or granted capability; compatibility unknown.' if breaking else 'Session keeps launch-time template.' if stale else '',retained_writable=retained)
+
+
+def fully_stopped(snapshot, resources, sessions):
+    return (not (snapshot['runtime'] or {}).get('started') and
+            not any(s['active'] for s in sessions) and
+            not any(r['kind']=='container' and r['status'] not in ('created','stopped','exited','dead') for r in resources))
+
+
+def migration_message(name):
+    return (f'legacy single-file proxy: stop the environment once with fenced stop --env {name} --sessions, '
+            f'then fenced create --env {name} and fenced start --env {name} to migrate; '
+            'after that rule edits apply live')

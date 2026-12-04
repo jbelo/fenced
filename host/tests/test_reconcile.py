@@ -202,7 +202,7 @@ class OnlineTests(unittest.TestCase):
         e.atomic(self.instance().directory/'squid.conf',policy)
         self.manifest['capabilities']={'openbao':{'mode':'managed'}};self.edit_manifest()
         self.execute('create')
-        self.assertEqual((self.instance().directory/'squid.conf').read_text(),policy)
+        self.assertEqual((self.instance().directory/'squid.conf').read_text(),e.squid_policy(self.instance().manifest))
         env=self.instance()
         with env.locked():env.preflight();env.check_config()
 
