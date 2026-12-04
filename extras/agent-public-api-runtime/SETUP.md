@@ -27,7 +27,9 @@ state. `fenced start --env E` initializes after Cassandra readiness; on-demand
 services initialize on explicit `fenced service start cassandra --env E`.
 
 The supported additive subset is CREATE KEYSPACE, CREATE TABLE, named CREATE INDEX
-and USE, with lower-case unquoted identifiers. Tables support composite keys,
+and USE, with lower-case unquoted or double-quoted identifiers. Quoted names preserve
+case, whitespace and escaped double quotes in statements and schema comparisons;
+reserved words such as `"token"` must remain quoted. Tables support composite keys,
 collection types and CLUSTERING ORDER. Other table options, UDT declarations,
 arbitrary ALTER/DML, DROP and TRUNCATE refuse before execution. CREATE statements
 are normalized to IF NOT EXISTS (including bucketstore). Existing replication,
