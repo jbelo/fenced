@@ -938,7 +938,17 @@ class Environment:
         writes = [root / w for w in self.manifest['workspace']['writable']]
         selected = root
         if story:
-            selected = ((root / 'stories' / story) if '/' not in story else Path(story)).resolve(strict=True)
+            # Tab completion may append separators to a bare story name. Keep
+            # explicit path forms (including ./, ../ and /) on their existing path.
+            name = story.rstrip('/')
+            bare = bool(name) and '/' not in name and name not in ('.', '..')
+            candidate = root / 'stories' / name if bare else (root / 'stories' / story if '/' not in story else Path(story))
+            try:
+                selected = candidate.resolve(strict=True)
+            except FileNotFoundError as exc:
+                diagnostic = Path(os.path.abspath(candidate))
+                display = str(diagnostic.relative_to(root)) if m.within(diagnostic, root) else 'requested path outside workspace'
+                raise m.Error('story not found: ' + display) from exc
             require(selected.is_dir() and root / 'stories' in selected.parents and
                     any(m.within(selected, w) for w in writes), 'story must be beneath stories and an allowed writable subtree')
             writes = [selected]

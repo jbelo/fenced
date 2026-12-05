@@ -160,6 +160,41 @@ class EnvironmentTests(unittest.TestCase):
         self.execute('create');before=len(self.docker.calls)
         with self.assertRaises(e.Conflict):self.execute('session',story=str(self.workspace))
         self.assertEqual(len(self.docker.calls),before)
+    def test_story_trailing_slashes_and_path_forms_keep_same_workdir_and_grant(self):
+        self.execute('create')
+        with contextlib.chdir(self.workspace):
+            for story in ('a','a/','a//','stories/a/',str(self.workspace/'stories/a')+'/'):
+                with self.subTest(story=story):
+                    session=self.execute('session',story=story,command='pwd')
+                    args=next(c for c in self.docker.calls if c[:2]==('container','create') and session['name'] in c)
+                    self.assertIn('/workspace/stories/a',args)
+                    self.assertIn(f'type=bind,src={self.workspace}/stories/a,dst=/workspace/stories/a',args)
+
+    def test_missing_story_cli_is_specific_exit_two_without_host_paths_or_mutation(self):
+        self.execute('create');before=len(self.docker.calls)
+        cli=importlib.machinery.SourceFileLoader('story_cli',str(Path(__file__).resolve().parents[1]/'bin/fenced-environment')).load_module()
+        for story,expected in [('missing/','stories/missing'),('stories/missing/','stories/missing'),
+                               (str(self.root/'private-missing'),'requested path outside workspace')]:
+            with self.subTest(story=story),contextlib.chdir(self.workspace),patch.object(cli.env,'Environment',return_value=self.instance()),contextlib.redirect_stderr(io.StringIO()) as stderr:
+                code=cli.main(['shell','--manifest',str(self.path),'--story',story,'--','pwd'])
+                self.assertEqual(code,2)
+                self.assertEqual(stderr.getvalue().strip(),'story not found: '+expected)
+                self.assertNotIn(str(self.root),stderr.getvalue())
+        self.assertEqual(len(self.docker.calls),before)
+
+    def test_story_paths_and_symlinks_still_respect_stories_and_writable_boundaries(self):
+        (self.workspace/'outside').mkdir()
+        (self.workspace/'stories/private').mkdir()
+        (self.workspace/'stories/a/escape').symlink_to(self.workspace/'stories/private',target_is_directory=True)
+        self.manifest['workspace']['writable']=['stories/a'];self.path.write_text(json.dumps(self.manifest))
+        self.execute('create');before=len(self.docker.calls)
+        with contextlib.chdir(self.workspace):
+            for story in ('outside/','stories/private/','stories/a/escape/',str(self.workspace/'outside'),
+                          'stories/a/../../outside/','stories/a/../private/','./','../','/','.'):
+                with self.subTest(story=story):
+                    with self.assertRaises((e.Conflict,m.Error)):self.execute('session',story=story,command='pwd')
+        self.assertEqual(len(self.docker.calls),before)
+
     def test_gateway_fails_closed_before_mutation(self):
         self.proxy();self.manifest['capabilities']={'gateway':{'mode':'external','endpoint':'http://agent-gateway:8080'}}
         self.manifest['image']['tools']=['agentctl'];self.path.write_text(json.dumps(self.manifest))
