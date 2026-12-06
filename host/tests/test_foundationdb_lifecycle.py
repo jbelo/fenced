@@ -1,6 +1,8 @@
 """Managed database ownership/admission/recovery contracts with fake Docker."""
 import copy
 import json
+import os
+import subprocess
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -140,5 +142,63 @@ class FoundationDBTests(unittest.TestCase):
             with self.assertRaises(o.InspectionError):self.execute('create')
         self.assertTrue(hit)
         self.execute('create');self.execute('start');self.assertEqual(self.configures,1)
+
+    def test_hostname_default_has_no_network_or_address_reservation(self):
+        self.configure();self.execute('create');value=self.metadata()
+        self.assertEqual(value['version'],2);self.assertEqual(value['coordinator'],'foundationdb:4500')
+        self.assertNotIn('address',value);self.assertNotIn('subnet',value)
+        for call in self.docker.calls:
+            self.assertNotIn('--ip',call);self.assertNotIn('--subnet',call)
+        instance=self.instance()
+        with instance.locked():
+            adapter=instance.adapters['foundationdb']
+            self.assertIn('-p auto:4500',adapter.startup())
+            self.assertTrue(adapter.connection().endswith('@foundationdb:4500'))
+
+    def test_online_first_add_keeps_network_and_existing_session(self):
+        self.configure();config=self.manifest['capabilities'].pop('foundationdb');self.manifest['image']['tools']=[];self.edit_manifest()
+        self.execute('create');self.execute('start');session=self.execute('session',command='sleep 600')
+        before=copy.deepcopy(self.docker.objects)
+        self.manifest['capabilities']['foundationdb']=config
+        self.manifest['image']['tools']=['fdbcli:7.3.68','libfdb_c:7.3.68'];self.edit_manifest();self.execute('create')
+        for key,value in before.items():self.assertEqual(self.docker.objects[key],value)
+        self.assertEqual(self.metadata()['version'],2);self.assertEqual(self.configures,1)
+
+    def test_v1_legacy_identity_stays_pinned_across_create_start_recreate(self):
+        self.configure();instance=self.instance();adapter=instance.adapters['foundationdb'];reserve=adapter.reserve
+        def legacy():
+            value=reserve()
+            if value['version']==2:
+                value.pop('coordinator');value.update(version=1,subnet='10.246.1.0/24',address='10.246.1.253')
+                e.atomic(adapter.path,value)
+            return value
+        with instance.locked(creating=True),patch.object(adapter,'reserve',side_effect=legacy):instance.create()
+        self.execute('start');initial=self.metadata();self.execute('create');self.execute('start')
+        self.execute('delete');self.execute('create');self.execute('start')
+        self.assertEqual(self.metadata(),initial);self.assertEqual(self.configures,1)
+        self.assertTrue(any('--ip' in c and initial['address'] in c for c in self.docker.calls))
+        self.assertTrue(any('--subnet' in c and initial['subnet'] in c for c in self.docker.calls))
+
+    def test_canonical_file_and_no_init_on_existing_data_startup_guards(self):
+        self.configure();self.execute('create');instance=self.instance()
+        with instance.locked():
+            adapter=instance.adapters['foundationdb'];connection=adapter.connection();startup=adapter.startup()
+            canonical=adapter.connection.__globals__['canonical_connection']
+        data=self.root/'fdb-data';data.mkdir();(data/'db').mkdir();marker=data/'db'/'preserved';marker.write_text('data')
+        bins=self.root/'fake-fdb';bins.mkdir()
+        for name in ['fdbserver','fdbcli']:
+            tool=bins/name;tool.write_text('#!/bin/sh\nif [ "$1" = --version ]; then echo "(v7.3.68)"; else echo SERVER_STARTED; fi\n');tool.chmod(0o700)
+        script=startup.replace('/var/fdb/data',str(data))
+        def run():return subprocess.run(['/bin/sh','-ec',script],env={**os.environ,'PATH':str(bins)+os.pathsep+os.environ['PATH']},capture_output=True,text=True)
+        self.assertNotEqual(run().returncode,0);self.assertFalse((data/'fdb.cluster').exists())
+        for text in ['# DO NOT EDIT!\n'+connection+'\n', '  '+connection+' \n']:
+            self.assertEqual(canonical(text),connection);(data/'fdb.cluster').write_text(text)
+            result=run();self.assertEqual(result.returncode,0,result.stderr);self.assertIn('SERVER_STARTED',result.stdout)
+        for text in [connection+'\n'+connection,connection.replace('foundationdb','foreign'),connection+'x','x'*4097]:
+            (data/'fdb.cluster').write_text(text);self.assertNotEqual(run().returncode,0)
+        self.assertEqual(marker.read_text(),'data')
+        self.assertEqual(canonical('old:abcd@10.1.2.3:4500'),'old:abcd@10.1.2.3:4500')
+        for text in ['# only comment',connection+'\n'+connection,'new:key@foundationdb:4500:tls']:
+            with self.assertRaises(e.Conflict):canonical(text)
 
 if __name__=='__main__':unittest.main()

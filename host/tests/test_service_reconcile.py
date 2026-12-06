@@ -198,7 +198,7 @@ class ServiceReconcileTests(unittest.TestCase):
         self.execute('delete',sessions=True,purge=True)
         self.assertEqual(self.docker.objects,{})
 
-    def test_first_fdb_add_reports_shared_network_requirement_before_effects(self):
+    def test_first_fdb_add_plans_online_without_shared_network_replacement(self):
         import fenced_live
         self.execute('create');self.execute('start')
         self.add('foundationdb',image='fdb:test',version='7.3.68')
@@ -206,8 +206,8 @@ class ServiceReconcileTests(unittest.TestCase):
         before=len(self.docker.calls)
         result,code=fenced_live.plan(self.path,docker=self.docker)
         item=next(c for c in result['plan']['impact'] if c['field']=='capabilities.foundationdb')
-        self.assertTrue(item['stop_required']);self.assertIn('shared network',item['reason'])
-        with self.assertRaisesRegex(e.Conflict,'shared network'):self.execute('create',sessions=True)
+        self.assertFalse(item['stop_required']);self.assertEqual(item['components'],['foundationdb'])
+        self.assertEqual(item['action'],'create')
         self.assertEqual(before,len(self.docker.calls))
 
     def test_scheduling_preserves_pending_openbao_leaf_renewal(self):

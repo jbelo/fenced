@@ -1145,9 +1145,9 @@ files, outside workspace mounts, not group/world writable; executor journals are
 
 ### Managed capability execution
 
-Managed FoundationDB is implemented by its extra adapter: private data, fixed
-internal address, persistent cluster identity, single-node initialization recovery,
-version-aligned images and agent-path database readiness. It never uses the proxy
+Managed FoundationDB is implemented by its extra adapter: private data, hostname
+coordinators for new databases (legacy IP pins retained), persistent cluster identity,
+single-node initialization recovery, version-aligned images and agent-path database readiness. It never uses the proxy
 or exposes a host port. See `extras/foundationdb/README.md` for the supported 7.3.x
 contract and failure behavior. External FoundationDB remains refused (owner deferred
 it to a separate ticket). Container-specific create/configuration checks, tool
@@ -1850,14 +1850,12 @@ startup rules must source /etc/profile.d for this contract.
 and future-session templates. Slice 2 implements managed service settings/add/remove
 and exact affected-session consent. Proxy mode/image transitions and unsupported
 external adapter transitions remain stopped-only; plan reports those boundaries.
-First FoundationDB addition to an environment without it remains stopped-only when
-shared network preparation is required; plan/error direct the operator to stop first.
-This boundary is accepted by the owner (2026-12-04). Existing FoundationDB settings
-and retained re-adds use service-only reconciliation. No shared network is replaced
-beneath running services or sessions. The future fix is tracked in workspace ticket
-`tickets/2026-12-04-foundationdb-coordinators-by-hostname.md`: hostname coordinators
-were verified to survive IP changes on 7.3.68; their adoption and migration are separate
-work, outside slice 2.
+New FoundationDB databases use hostname coordinators and can be added online without
+shared-network replacement. Existing version-1 IP identities remain pinned and
+supported; retained re-add/recreation preserves their address/subnet constraints.
+No shared network is replaced beneath running services or sessions. The earlier
+stop-first exception is superseded for new databases by the owner-approved hostname
+scope (2026-12-06); no existing database migration is performed.
 
 Slice 1 wire additions: offline/live `plan.impact[]` contains `field`, `components`,
 `action`, `session_impact` (`none`, `stale`, `breaking`), `stop_required` and `reason`.
@@ -2095,3 +2093,25 @@ Unavailable targets are inconclusive; transport errors never establish proxy den
 PASS/FAIL/SKIP/INCONCLUSIVE; JSON version 1 includes name, checks and summary, without
 response bodies. Exit 0/1/2/3/4 means applicable checks pass, failed/inconclusive, invalid
 input, lifecycle/ownership conflict, busy. See INSTALL.md for probe limits.
+
+## FoundationDB hostname identities (2026-12-06)
+
+New protected FoundationDB identities use version 2: the existing environment/volume
+UUIDs, cluster reservation UUID, server version and initialization flags, plus
+`coordinator: foundationdb:4500`, without address/subnet fields. Connection description
+and key still derive from the protected reservation. The server uses auto public
+address on the owned internal network, no static Docker IP or subnet reservation.
+New first add therefore uses normal service-only online reconciliation; existing
+sessions are stale and need a new session for the newly granted capability.
+
+Read version 1 without conversion. Its pin, subnet, connection and startup command
+remain unchanged through create/start/retained recreation. No migration operation,
+journal or rollback command is introduced. Native coordinator edits outside Fenced
+remain unexpected identity changes. V2 startup accepts a bounded, single canonical
+connection with native comments/outer whitespace; it must exactly match protected
+identity. Missing files beside data or changed keys never authorize initialization.
+
+Only explicit owner-approved purge/recreation creates a new hostname identity for
+disposable legacy data. Existing purge is environment-wide and removes all private
+volumes, including agenthome; retained delete keeps the old identity. No selective
+FoundationDB reset is implied. See the extra README for scope and alternatives.

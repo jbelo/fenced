@@ -62,17 +62,25 @@ agent image; the service verifies its server/CLI versions before opening data.
 Readiness queries the real database from the agent's internal network. Unsupported
 versions, external mode, missing metadata, changed ownership or configuration fail
 closed. Version upgrades require a separate explicit database migration; changing
-an image at the same version replaces only the stopped service container.
+an image at the same version replaces only that service container (breaking consumers
+require explicit `create --sessions` while started).
 
 The server has a read-only root, no Linux capabilities, no host port, no upstream
-network and one private `foundationdb-data` volume. Its fixed internal IPv4 address,
-subnet, cluster ID, volume UUID and initialization receipt are protected in the
-environment's `foundationdb.json`. The cluster file and database files persist in
-the private volume. New environments reserve a non-overlapping /24 in 10.246.0.0/16;
-existing externally bound internal networks retain their subnet. Retained recreation
-must reuse the address/subnet; occupation by an unrelated network is a conflict,
-never a reason to redirect existing data. Adding this extra to a stopped base
-environment replaces its implicit-IPAM network once to enable a fixed address.
+network and one private `foundationdb-data` volume. New databases use protected
+version-2 metadata with `foundationdb:4500`, a reserved cluster ID and volume UUID.
+The server uses `-p auto:4500 -l 0.0.0.0:4500`, without `--ip` or a declared subnet.
+The hostname cluster file and data persist across service IP changes. A first add
+to an already-started environment creates only the service/data volume on the
+existing network; other services and existing sessions are not restarted. Existing
+sessions lack the newly added capability; use a new session to consume it.
+
+Existing version-1 IP-based databases remain supported **unchanged**: their reserved
+address/subnet, cluster ID, initialization receipt and startup command are retained
+on create/start and retained recreation. Occupied legacy subnets/addresses are still
+conflicts; Fenced never moves that data or rewrites its cluster file automatically.
+New v2 files accept native comment headers/outer whitespace but must contain exactly
+one canonical connection matching the protected identity. Missing or changed identity
+never grants permission to adopt or initialize data.
 
 First start initializes only the newly reserved volume/cluster, after recording an
 initialization attempt durably, using `configure new single ssd`. Native `new`
@@ -94,11 +102,11 @@ Sessions receive `FDB_CLUSTER_FILE=/tmp/fenced-foundationdb.cluster`, written fo
 that session, never into a shared home. Use this environment variable; do not
 replace it with a legacy `$HOME/.fdb.cluster`. Stop preserves data. Delete retains
 the data volume and cluster identity; create reuses both. Removing the capability
-from a stopped manifest removes its service but retains its data for re-enabling or
+removes its service but retains its data for re-enabling or
 explicit environment purge. `delete --purge` removes the verified data volume before
 retiring cluster metadata. External FoundationDB remains deferred and refused.
 
-The legacy Make targets above remain unchanged and do not manage manifest records.
+Legacy Make lifecycle targets refuse without touching resources; only the listed build targets remain supported.
 
 ## Generated manifest guidance
 
@@ -118,6 +126,18 @@ exit those sessions or explicitly use `create --sessions` to stop only that coho
 Start-policy changes do not replace the container. Removal retains private data
 and identity until purge; re-add keeps existing version/migration restrictions.
 
-First addition to an auto-IPAM network requires stopped network preparation;
-Fenced refuses before mutation while services or sessions run. Retained re-add and
-settings edits use the existing reserved address, volume and cluster identity.
+First addition of a new hostname-backed database is online on the existing internal
+network. Retained version-1 data keeps its legacy pin and existing safety restrictions.
+
+### Getting hostname coordinators for disposable legacy data
+
+There is no migration command or automatic conversion. For explicitly disposable
+data, use an **owner-approved purge and recreation** to allocate a new identity.
+The current `fenced delete --env E --purge` is environment-wide: it deletes all private
+data, including agenthome, not just FoundationDB. Only use it when the owner approves
+that entire reset and has preserved anything needed. Then create/start afresh.
+If the other environment data must remain, use a new environment instead; this
+change does not introduce selective database purge. A retained delete alone keeps
+the old identity and therefore keeps IP coordinators. Never edit `foundationdb.json`
+or cluster files to convert an existing database; native coordinator changes also
+change the connection key and are outside the supported lifecycle here.

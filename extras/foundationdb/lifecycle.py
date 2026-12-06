@@ -15,6 +15,16 @@ DATA = '/var/fdb/data'
 CLIENT = '/tmp/fenced-foundationdb.cluster'
 
 
+def canonical_connection(text):
+    require(isinstance(text,str) and len(text.encode())<=4096, 'invalid FoundationDB cluster file')
+    lines=[line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith('#')]
+    require(len(lines)==1 and re.fullmatch(r'[A-Za-z0-9_]+:[A-Za-z0-9]+@(?:foundationdb|[0-9.]+):4500',lines[0]),
+            'invalid FoundationDB cluster connection')
+    host=lines[0].split('@')[1].split(':')[0]
+    if host!='foundationdb': ipaddress.IPv4Address(host)
+    return lines[0]
+
+
 class Adapter:
     def __init__(self, environment):
         self.env = environment
@@ -28,12 +38,18 @@ class Adapter:
         if value is None:
             require(not required, 'FoundationDB identity missing; resume create')
             return None
-        m.fields(value, ('version', 'environment_id', 'volume_id', 'cluster_id', 'subnet', 'address', 'initialized', 'initialization_attempted', 'server_version'))
-        require(value['version'] == 1 and self.env.record and value['environment_id'] == self.env.record['environment_id'], 'FoundationDB identity mismatch')
+        common=('version', 'environment_id', 'volume_id', 'cluster_id', 'initialized', 'initialization_attempted', 'server_version')
+        require(type(value.get('version')) is int and value['version'] in (1,2), 'unsupported FoundationDB identity version')
+        m.fields(value, common + (('subnet','address') if value['version']==1 else ('coordinator',)))
+        require(self.env.record and value['environment_id'] == self.env.record['environment_id'], 'FoundationDB identity mismatch')
         m.identifier(value['volume_id']); m.identifier(value['cluster_id'])
-        subnet = ipaddress.IPv4Network(value['subnet']); address = ipaddress.IPv4Address(value['address'])
-        require(address in subnet and address not in (subnet.network_address, subnet.broadcast_address) and type(value['initialized']) is bool and type(value['initialization_attempted']) is bool,
-                'invalid FoundationDB address/initialization state')
+        require(type(value['initialized']) is bool and type(value['initialization_attempted']) is bool,
+                'invalid FoundationDB initialization state')
+        if value['version']==1:
+            subnet = ipaddress.IPv4Network(value['subnet']); address = ipaddress.IPv4Address(value['address'])
+            require(address in subnet and address not in (subnet.network_address, subnet.broadcast_address),
+                    'invalid FoundationDB address')
+        else: require(value['coordinator']=='foundationdb:4500', 'invalid FoundationDB hostname coordinator')
         return value
 
     def preflight(self):
@@ -50,10 +66,6 @@ class Adapter:
         if not self.env.record: return set()
         old = self.env.record['manifest']['capabilities'].get(KEY)
         roles = {KEY} if old and old != self.config() else set()
-        if not self.identity(False) and any(r['role'] == 'internal' for r in self.env.record['resources']) and not self.external():
-            # Base auto-IPAM networks cannot assign fixed IPs. Recreate stopped
-            # infrastructure once, keeping volumes. Existing external bindings pin IPAM.
-            roles.update(r['role'] for r in self.env.record['resources'] if r['kind'] == 'container' or r['role'] == 'internal')
         return roles
 
     def external(self): return any(c['mode'] == 'external' for c in self.env.manifest['capabilities'].values())
@@ -65,27 +77,9 @@ class Adapter:
         saved = next((r for r in self.env.record['resources'] if r['role'] == KEY + '-data'), None)
         require(saved is None, 'existing FoundationDB data without protected identity; recovery required')
         step = next(s for s in self.env.snapshot['operation']['steps'] if s['role'] == KEY + '-data' and s['action'] == 'create')
-        networks = self.env.docker.inspect('network', [r['docker_id'] for r in self.env.docker.scan() if r['kind'] == 'network'])
-        internal = next((r for r in self.env.record['resources'] if r['role'] == 'internal'), None)
-        if internal:
-            raw = next(r for r in networks if r['Id'] == internal['id'])
-            subnets = [ipaddress.ip_network(c['Subnet']) for c in raw['IPAM']['Config'] if ':' not in c['Subnet']]
-            require(len(subnets) == 1, 'FoundationDB needs one internal IPv4 subnet')
-            subnet = subnets[0]
-            occupied = {c.get('IPv4Address', '').split('/')[0] for c in raw.get('Containers', {}).values()}
-            occupied.update(c.get('Gateway') for c in raw['IPAM']['Config'])
-        else:
-            used = [ipaddress.ip_network(c['Subnet']) for r in networks for c in (r.get('IPAM', {}).get('Config') or []) if c.get('Subnet')]
-            subnet = next((ipaddress.ip_network(f'10.246.{i}.0/24') for i in range(1,255)
-                           if not any(n.version == 4 and n.overlaps(ipaddress.ip_network(f'10.246.{i}.0/24')) for n in used)), None)
-            require(subnet is not None, 'no free FoundationDB internal subnet')
-            occupied = {str(subnet[1])}
-        # Leave the low dynamic-IP range to the proxy/probes and the last usable
-        # address to an external adapter such as the gateway.
-        address = next((str(subnet[i]) for i in range(subnet.num_addresses-3, max(1, subnet.num_addresses-259), -1) if str(subnet[i]) not in occupied), None)
-        require(address is not None, 'no free FoundationDB internal address')
-        value = dict(version=1, environment_id=self.env.record['environment_id'], volume_id=step['creation_id'],
-                     cluster_id=str(uuid.uuid4()), subnet=str(subnet), address=address, initialized=False, initialization_attempted=False, server_version=self.config()['version'])
+        value = dict(version=2, environment_id=self.env.record['environment_id'], volume_id=step['creation_id'],
+                     cluster_id=str(uuid.uuid4()), coordinator='foundationdb:4500', initialized=False,
+                     initialization_attempted=False, server_version=self.config()['version'])
         atomic(self.path, value)
         return value
 
@@ -97,6 +91,7 @@ class Adapter:
     def fixed_network_options(self, role):
         if role != 'internal': return []
         value = self.reserve()
+        if value['version']==2:return []
         subnet = ipaddress.ip_network(value['subnet'])
         networks = self.env.docker.inspect('network', [r['docker_id'] for r in self.env.docker.scan() if r['kind'] == 'network'])
         require(not any(subnet.overlaps(ipaddress.ip_network(c['Subnet'])) for n in networks
@@ -106,10 +101,14 @@ class Adapter:
 
     def connection(self):
         v = self.identity()
-        return 'fenced_' + v['environment_id'].replace('-', '') + ':' + v['cluster_id'].replace('-', '') + '@' + v['address'] + ':4500'
+        coordinator=v['address']+':4500' if v['version']==1 else v['coordinator']
+        return canonical_connection('fenced_' + v['environment_id'].replace('-', '') + ':' + v['cluster_id'].replace('-', '') + '@' + coordinator)
 
     def startup(self):
         v = self.identity(); connection = shlex.quote(self.connection()); version = shlex.quote('(v' + v['server_version'] + ')')
+        check='test "$(cat fdb.cluster)" = '+connection
+        if v['version']==2:
+            check="test \"$(wc -c < fdb.cluster)\" -le 4096\n" + "test \"$(LC_ALL=C awk '{ sub(/^[ \\t\\r]+/, \"\"); sub(/[ \\t\\r]+$/, \"\"); if ($0 != \"\" && $0 !~ /^#/) print }' fdb.cluster)\" = "+connection
         # Atomic cluster file publication is restartable only before any database
         # files exist. A missing file on initialized data never means a new cluster.
         return f'''set -eu
@@ -122,15 +121,15 @@ if [ ! -f fdb.cluster ]; then
   printf '%s\\n' {connection} > .fdb.cluster.tmp
   sync; mv .fdb.cluster.tmp fdb.cluster; sync
 fi
-test "$(cat fdb.cluster)" = {connection}
+{check}
 mkdir -p db
-exec fdbserver -p {v['address']}:4500 -l 0.0.0.0:4500 -C {DATA}/fdb.cluster -d {DATA}/db -L /tmp --logsize 5MiB --maxlogssize 20MiB --memory 1GiB --cache-memory 128MiB
+exec fdbserver -p {v['address'] if v['version']==1 else 'auto'}:4500 -l 0.0.0.0:4500 -C {DATA}/fdb.cluster -d {DATA}/db -L /tmp --logsize 5MiB --maxlogssize 20MiB --memory 1GiB --cache-memory 128MiB
 '''
 
     def make_resource(self, resource, labels):
-        self.reserve()
+        value=self.reserve()
         self.env.docker.call('container', 'create', '--name', resource['name'], *labels,
-            '--network', self.env.resource('internal')['name'], '--ip', self.identity()['address'], '--network-alias', 'foundationdb',
+            '--network', self.env.resource('internal')['name'], *(['--ip',value['address']] if value['version']==1 else []), '--network-alias', 'foundationdb',
             '--read-only', '--user', '0', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
             '--tmpfs', '/tmp:rw,mode=1777', '--mount', f'type=volume,src={self.env.resource(KEY + "-data")["name"]},dst={DATA},volume-nocopy',
             '--entrypoint', '/bin/sh', self.env.images[KEY], '-ec', self.startup())
@@ -143,13 +142,16 @@ exec fdbserver -p {v['address']}:4500 -l 0.0.0.0:4500 -C {DATA}/fdb.cluster -d {
                 raw['Config'].get('User') == '0' and raw['Config'].get('Entrypoint') == ['/bin/sh'] and
                 raw['Config'].get('Cmd') == ['-ec', self.startup()], 'FoundationDB service configuration changed')
         nets = raw['NetworkSettings']['Networks']
-        require(set(nets) == {network} and nets[network].get('IPAMConfig', {}).get('IPv4Address') == v['address'], 'FoundationDB network binding changed')
+        require(set(nets) == {network}, 'FoundationDB network binding changed')
+        pin=(nets[network].get('IPAMConfig') or {}).get('IPv4Address')
+        require(pin == v['address'] if v['version']==1 else not pin, 'FoundationDB network address changed')
         mounts = [r for r in raw['Mounts'] if r.get('Type') != 'tmpfs']
         require(len(mounts) == 1 and mounts[0].get('Name') == self.env.resource(KEY + '-data')['name'] and
                 mounts[0]['Destination'] == DATA and mounts[0]['RW'], 'FoundationDB data mount changed')
         require(self.env.resource(KEY + '-data')['id'] == v['volume_id'], 'FoundationDB data identity changed')
-        network_raw = self.env.docker.inspect('network', [network])[0]
-        require(any(c.get('Subnet') == v['subnet'] for c in network_raw['IPAM']['Config']), 'FoundationDB subnet changed')
+        if v['version']==1:
+            network_raw = self.env.docker.inspect('network', [network])[0]
+            require(any(c.get('Subnet') == v['subnet'] for c in network_raw['IPAM']['Config']), 'FoundationDB subnet changed')
 
     def ensure(self, credentials=None): self.identity()
     def attach(self): pass

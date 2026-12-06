@@ -25,7 +25,7 @@ rewriting owner homes. There is no Make refresh/install target. The legacy
 - [Public API agent tooling](agent-public-api/README.md): Java 25, Clojure CLI, host-prepared repo-local dependency caches and offline resolution checks.
 - [Public API runtime agent extension](agent-public-api-runtime/README.md): Java 25 only, for running host-built Public API uberjars from the shared checkout.
   Its [local host setup guide](agent-public-api-runtime/SETUP.md) covers schemas, fixed local test credentials, certificates, and build/run steps.
-- [FoundationDB](foundationdb/README.md): managed manifest database, persistent private data and aligned agent client libraries.
+- [FoundationDB](foundationdb/README.md): managed database with persistent private data and aligned clients. New databases use hostname coordinators; existing IP identities remain supported.
 - [Redpanda](redpanda/README.md): broker service and agent CLI.
 - [KMS](kms/README.md): native agent-process startup guidance; container lifecycle targets are retired.
 - [XKS test proxy](xks-test-proxy/README.md): Managed TLS/SigV4 proxy with SoftHSM test keys; no SSH in manifest environments.
