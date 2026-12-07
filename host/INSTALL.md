@@ -363,3 +363,20 @@ JSON is `{version: 1, name, checks: [{check, status, reason}], summary}`. Exit c
 
 Optional Cassandra initialization is documented in the
 [Public API setup guide](../extras/agent-public-api-runtime/SETUP.md).
+
+## Proxy policy permission compatibility
+
+After installing this Linux policy-access fix, directory-mounted proxies in existing
+environments need no replacement or session stop. The next explicit `fenced create
+--env E` or `fenced start --env E` validates and prepares the policy-only readable
+projection; with no manifest edit, permissions alone do not restart/reload the proxy.
+`fenced plan --env E` reports this preparation without changing files. Do not chmod
+state manually or change umask: executor state stays private, and only the read-only
+consumer projection receives 0755/0444 modes. Installation alone changes no environment.
+Older single-file proxies still need their existing one-time stopped layout migration.
+
+The proxy image must return valid UTF-8 from Squid's active-config manager endpoint.
+The VM's existing Squid 5.7 validation image returned malformed bytes in scratch
+checks; Fenced refuses the acknowledgement and keeps the proxy fenced. A disposable
+Debian 13/Squid 6.13 image passed the same checks. This change does not replace any
+installed image: verify a compatible proxy image before rolling out live policy edits.

@@ -85,6 +85,13 @@ def plan(filename, writable=(), pool_directory=None, session=None, docker=None):
             inner['changes'].append(dict(field='proxy.policy_layout',**{'class':'in-place'}))
             if stopped:warnings=[w for w in warnings if w not in legacy]
             elif rule_edit:conflicts.extend(legacy)
+        if inner and snapshot['record'] and not snapshot['operation'] and snapshot['record']['manifest']['egress']['mode']=='proxy':
+            import fenced_policy_projection as projection
+            from fenced_reconcile import policy
+            if projection.needs_upgrade(directory/'egress-policies',policy(snapshot['record']['manifest']),roots):
+                inner['impact'].append(dict(field='proxy.policy_permissions',components=['egress'],action='prepare-policy-permissions',
+                    session_impact='none',stop_required=False,reason='Run create or start to prepare the read-only policy projection; no proxy restart required.'))
+                inner['changes'].append({'field':'proxy.policy_permissions','class':'in-place'})
         if inner and snapshot['record'] and snapshot['record']['manifest']['capabilities'] != manifest['capabilities']:
             # Packaged replacement-role hooks only read protected metadata. Do not
             # preflight, resolve images or execute any lifecycle/helper operation.

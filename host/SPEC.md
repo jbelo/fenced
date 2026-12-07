@@ -2115,3 +2115,21 @@ Only explicit owner-approved purge/recreation creates a new hostname identity fo
 disposable legacy data. Existing purge is environment-wide and removes all private
 volumes, including agenthome; retained delete keeps the old identity. No selective
 FoundationDB reset is implied. See the extra README for scope and alternatives.
+
+## Proxy policy projection on Linux and macOS (2026-12-07)
+
+The operator-owned 0700 environment directory contains an isolated non-secret
+`egress-policies/` consumer projection: directory 0755, published regular single-link
+policy files 0444. Generic executor state remains 0700/0600. A dedicated validator
+and atomic publisher enforce ownership, ancestry, content and modes; publication
+stages outside the mounted subtree, behind the private environment parent. The
+proxy remains user `proxy`, CapDrop ALL, read-only root and read-only directory bind.
+
+Read-only plan reports old 0700/0600 projection permissions. Explicit create/start
+validates applied bytes and upgrades the active projection in place, preserving the
+mounted directory and container identities. Permission-only preparation needs no
+restart/reload; safe interrupted transitions retry idempotently. Unused legacy
+generations are not recursively chmodded. Legacy single-file mounts keep their
+existing fully-stopped layout migration requirement. Installing code alone changes
+no environment. Restrictive edits still fence the proxy before target publication;
+acknowledgement/fallback and no-broader-policy recovery remain unchanged.

@@ -100,6 +100,10 @@ def begin(env, consent):
             {(r['kind'], r['name']) for r in observed['resources']}, 'missing recorded resource; recovery required')
     with env.applied():
         env.preflight(); env.check_config()
+        if env.manifest['egress']['mode']=='proxy':
+            from fenced_policy_projection import upgrade
+            from fenced_reconcile import directory, policy
+            upgrade(directory(env),policy(env.manifest),env.roots)
     desired = [r for r in m.desired(env.name, target) if r['owner'] == 'environment']
     for key in changed:
         if key in target['capabilities']:

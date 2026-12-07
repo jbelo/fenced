@@ -18,6 +18,7 @@ import fenced_model as m
 import fenced_state as state
 import fenced_observe as observer
 import fenced_pools as pools
+import fenced_policy_projection as projection
 
 
 class Conflict(Exception):
@@ -318,8 +319,11 @@ class Environment:
             raw=self.docker.inspect('container',[self.resource('egress')['id']])[0]
             modern=any(v.get('Destination')=='/etc/fenced-egress' for v in raw['Mounts'])
             if modern:require(raw['Config'].get('Entrypoint')==['squid'] and raw['Config'].get('Cmd')==['-N','-f','/etc/fenced-egress/squid.conf'],'proxy startup command changed')
-            path = self.directory / ('egress-policies/squid.conf' if modern else 'squid.conf'); state.check_path(path, self.roots)
-            require(path.read_text() == (squid_policy(self.manifest) if modern else legacy_squid_policy(self.manifest)), 'generated proxy policy changed; refusing startup')
+            path = self.directory / ('egress-policies/squid.conf' if modern else 'squid.conf')
+            if modern: text = projection.read(path, self.roots)
+            else:
+                state.check_path(path, self.roots); text = path.read_text()
+            require(text == (squid_policy(self.manifest) if modern else legacy_squid_policy(self.manifest)), 'generated proxy policy changed; refusing startup')
 
     def create(self, credentials=None, for_import=False, sessions=False):
         import fenced_home_setup
@@ -384,6 +388,8 @@ class Environment:
             saved_roles = {r['role'] for r in self.record['resources']}
             if not changed and {r['role'] for r in desired} <= saved_roles:
                 self.check_config()
+                if self.manifest['egress']['mode']=='proxy':
+                    projection.upgrade(self.directory/'egress-policies', squid_policy(self.manifest), self.roots)
                 for key in self.manifest['capabilities']: self.adapters[key].ensure(credentials)
                 return {'name': self.name, 'created': False}
             removals = []
@@ -626,6 +632,8 @@ class Environment:
         expected = {(r['kind'], r['name']) for r in m.desired(self.name, self.manifest)}
         require(expected <= {(r['kind'], r['name']) for r in observed['resources']}, 'environment incomplete or retained; run create/recovery first')
         self.check_config()
+        if self.manifest['egress']['mode']=='proxy':
+            projection.upgrade(self.directory/'egress-policies', squid_policy(self.manifest), self.roots)
         for key in self.manifest['capabilities']:
             self.adapters[key].attach()
             if not self.on_demand(key): getattr(self.adapters[key], 'validate_start', lambda: None)()
@@ -790,7 +798,7 @@ class Environment:
         import fenced_home_setup
         fenced_home_setup.purge(self)
         policy_dir=self.directory/'egress-policies'
-        state.check_path(policy_dir,self.roots,directory=True)
+        projection.inventory(policy_dir,self.roots)
         if policy_dir.exists():
             import shutil
             shutil.rmtree(policy_dir)

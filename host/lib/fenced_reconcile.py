@@ -7,6 +7,7 @@ import fenced_impact as impact
 import fenced_model as m
 import fenced_state as state
 import fenced_observe as observer
+import fenced_policy_projection as projection
 
 MOUNT='/etc/fenced-egress'
 PHASES=('prepared','fenced','published','installed','verified','committed')
@@ -27,14 +28,14 @@ def directory(env):return env.directory/'egress-policies'
 
 
 def prepare(env, manifest, publish=False):
-    from fenced_environment import atomic, private_directory, require
-    root=directory(env);private_directory(root,env.roots)
+    from fenced_environment import require
+    root=directory(env)
     require(',' not in str(root),'policy directory contains a mount separator')
     text=policy(manifest);generation=root/(impact.digest(text)+'.conf')
-    state.check_path(generation,env.roots)
-    if generation.exists(): require(generation.read_text()==text,'policy generation changed')
-    else:atomic(generation,text)
-    if publish:atomic(root/'squid.conf',text)
+    previous=projection.read(generation,env.roots)
+    require(previous is None or previous==text,'policy generation changed')
+    projection.publish(generation,text,env.roots)
+    if publish:projection.publish(root/'squid.conf',text,env.roots)
     return generation
 
 
@@ -54,9 +55,12 @@ def validate_policy(env, manifest):
 
 
 def acknowledged(env, cid, target):
-    from fenced_environment import require
-    response=env.docker.call('container','exec',cid,'timeout','4','bash','-c',
-        "exec 3<>/dev/tcp/127.0.0.1/3128; printf 'GET http://127.0.0.1:3128/squid-internal-mgr/config HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; cat <&3")
+    from fenced_environment import require, Conflict
+    try:
+        response=env.docker.call('container','exec',cid,'timeout','4','bash','-c',
+            "exec 3<>/dev/tcp/127.0.0.1/3128; printf 'GET http://127.0.0.1:3128/squid-internal-mgr/config HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; cat <&3")
+    except UnicodeError as exc:
+        raise Conflict('proxy acknowledgement is not valid UTF-8; keep the proxy fenced and use a compatible image') from exc
     require(response.startswith('HTTP/1.1 200') or response.startswith('HTTP/1.0 200'),'active proxy config unavailable')
     lines=[' '.join(line.split()) for line in response.splitlines()]
     desired=policy(target).splitlines()
@@ -144,6 +148,7 @@ def begin(env):
     raw=env.docker.inspect('container',[env.resource('egress')['id']])[0] if changed else None
     legacy=bool(raw and any(v.get('Destination')=='/etc/squid/squid.conf' for v in raw['Mounts']))
     require(not legacy,impact.migration_message(env.name))
+    if source['egress']['mode']=='proxy':projection.upgrade(directory(env),policy(source),env.roots)
     if source['image']!=target['image']:env.verify_image_tools()
     if changed:validate_policy(env,target)
     value=dict(version=1,phase='prepared',proxy_id=raw['Id'] if raw else None,running=bool(raw and raw['State']['Running']),
@@ -168,10 +173,11 @@ def run(env, teardown=False):
         # On every retry, prove the mounted file is target before starting anything.
         # Corrupt/unpublished input is repaired only behind a confirmed fence.
         if v['phase'] in ('published','installed','verified','committed'):
-            path=directory(env)/'squid.conf';state.check_path(path,env.roots)
-            if not path.exists() or path.read_text()!=policy(env.manifest):
+            path=directory(env)/'squid.conf'
+            if projection.read(path,env.roots)!=policy(env.manifest):
                 fence(env,v);prepare(env,env.manifest,publish=True)
                 phase('installed')
+            projection.upgrade(directory(env),policy(env.manifest),env.roots)
         if teardown:fence(env,v)
         if v['phase']=='prepared':
             if v['restrictive'] or not v['running']:fence(env,v)

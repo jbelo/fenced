@@ -79,6 +79,19 @@ class OnlineTests(unittest.TestCase):
         with self.assertRaisesRegex(e.Conflict,'pending operation'):self.execute('session')
         self.assert_sessions_unchanged();self.execute('create')
 
+    def test_malformed_utf8_ack_stays_fenced_without_replacement_decoding(self):
+        self.setup_proxy();self.edit(True)
+        call=self.docker.call
+        def malformed(*args,**kwargs):
+            if args[:2]==('container','exec'):
+                raise UnicodeDecodeError('utf-8',b'\xff',0,1,'invalid byte')
+            return call(*args,**kwargs)
+        with patch.object(self.docker,'call',side_effect=malformed),patch.object(r.time,'sleep'):
+            with self.assertRaisesRegex(e.Conflict,'not valid UTF-8'):self.execute('create')
+        self.assertFalse(self.docker.inspect('container',[self.cid])[0]['State']['Running'])
+        self.assertTrue((self.instance().directory/'operation.json').exists())
+        self.assert_sessions_unchanged()
+
     def test_every_durable_phase_recovers_without_broader_policy(self):
         self.setup_proxy()
         # Exercise interruption just after each durable journal phase. Fresh edits
@@ -130,7 +143,7 @@ class OnlineTests(unittest.TestCase):
             if key=='operation' and value.get('online',{}).get('phase')=='published':raise o.InspectionError('crash')
         with patch.object(e.Environment,'save',crash):
             with self.assertRaises(o.InspectionError):self.execute('create')
-        path=self.instance().directory/'egress-policies/squid.conf';e.atomic(path,r.policy(self.old))
+        path=self.instance().directory/'egress-policies/squid.conf';r.projection.publish(path,r.policy(self.old))
         self.execute('create');self.assertEqual(self.active_policy,r.policy(self.manifest));self.assert_sessions_unchanged()
 
     def test_stop_refuses_sessions_before_recovery_and_then_completes(self):
