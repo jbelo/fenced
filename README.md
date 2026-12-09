@@ -68,6 +68,7 @@ XKS is a test TLS/SoftHSM fixture, without SSH in manifest environments.
 
 ## Documentation
 
+- [Tutorial: your first environment, step by step](TUTORIAL.md)
 - [Install and operate](host/INSTALL.md)
 - [Host preparation and builds](host/README.md)
 - [Lifecycle and plugin contract](host/SPEC.md)
