@@ -1,0 +1,9 @@
+stateDiagram-v2
+  [*] --> created: create
+  created --> running: start
+  running --> stopped: stop
+  stopped --> running: start
+  running --> running: edit manifest + create (applied in place)
+  stopped --> retained: delete (home and data kept)
+  retained --> stopped: create (same home and data)
+  retained --> [*]: delete --purge (data removed)

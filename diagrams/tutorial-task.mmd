@@ -1,0 +1,14 @@
+sequenceDiagram
+  actor You
+  participant F as Fenced
+  participant A as Agent (story session)
+  You->>You: create stories/sc-fix-timeouts (a worktree)
+  You->>F: fenced shell --env project --story sc-fix-timeouts
+  F->>A: container with the story writable, the rest read-only
+  A->>A: read code, edit in the story, run tests
+  A->>F: services, allowed hosts, gateway reads
+  A-->>You: changes in the story folder, visible at once on your machine
+  A->>A: optional: draft a follow-up in /outbox
+  You->>You: review the diff, commit, push
+  You->>F: exit the session (environment keeps running)
+  You->>F: fenced collect (drafts arrive in inbox/)

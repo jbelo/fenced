@@ -79,36 +79,7 @@ The manifest's file name is the environment's name: `project.yaml` gives `projec
 
 Here is how they fit together on your machine:
 
-```mermaid
-flowchart LR
-  subgraph host["Your machine (you, the operator)"]
-    manifest["manifest<br/>~/.config/fenced/environments/project.yaml"]
-    workspace["workspace<br/>repos + stories/"]
-    notes["notes folder"]
-    cli["fenced commands"]
-  end
-  subgraph env["Environment 'project' (Docker)"]
-    proxy["egress proxy<br/>allow list"]
-    home[("private home")]
-    services["services<br/>FoundationDB, OpenBao, ..."]
-    gateway["agent gateway<br/>(optional)"]
-    subgraph sessions["Sessions"]
-      s1["agent in story A"]
-      s2["agent in story B"]
-    end
-  end
-  internet(("internet"))
-  cli -- "create / start / stop" --> env
-  manifest -. "describes" .-> env
-  workspace -- "read-only, story writable" --> sessions
-  notes -- "read-only /context" --> sessions
-  home --- sessions
-  sessions --> services
-  sessions --> gateway
-  sessions --> proxy
-  proxy -- "allowed hosts only" --> internet
-  gateway -- "allowed requests only" --> internet
-```
+![How Fenced fits on your machine: agent sessions on a private network, with the workspace read-only except their story, and the proxy and optional gateway as the only ways out](diagrams/tutorial-pieces.svg)
 
 Sessions sit on a private network. The only ways out are the proxy, which checks every
 host against the allow list, and the gateway, which checks every request against its
@@ -135,17 +106,7 @@ work. You don't need to repeat that in prompts.
 You create an environment once and keep it for weeks. It moves between these states, and
 `fenced plan` always tells you which one it is in:
 
-```mermaid
-stateDiagram-v2
-  [*] --> created: create
-  created --> running: start
-  running --> stopped: stop
-  stopped --> running: start
-  running --> running: edit manifest + create (applied in place)
-  stopped --> retained: delete (home and data kept)
-  retained --> stopped: create (same home and data)
-  retained --> [*]: delete --purge (data removed)
-```
+![The life of an environment: create, start, stop, edits applied in place, delete keeps data, delete --purge removes it](diagrams/tutorial-environment.svg)
 
 The manifest is the source of truth. To change an environment you edit the manifest, run
 `fenced plan` to see what will happen, and run `fenced create` to apply it. Some changes
@@ -159,22 +120,7 @@ so, `delete` keeps the home and service data, and only `delete --purge` removes 
 
 A session is short-lived; the environment stays up between tasks. A typical task:
 
-```mermaid
-sequenceDiagram
-  actor You
-  participant F as Fenced
-  participant A as Agent (story session)
-  You->>You: create stories/sc-fix-timeouts (a worktree)
-  You->>F: fenced shell --env project --story sc-fix-timeouts
-  F->>A: container with the story writable, the rest read-only
-  A->>A: read code, edit in the story, run tests
-  A->>F: services, allowed hosts, gateway reads
-  A-->>You: changes in the story folder, visible at once on your machine
-  A->>A: optional: draft a follow-up in /outbox
-  You->>You: review the diff, commit, push
-  You->>F: exit the session (environment keeps running)
-  You->>F: fenced collect (drafts arrive in inbox/)
-```
+![The life of a task: create a story folder, open a story session, the agent works, changes appear on your disk, you review, commit, exit and collect feedback](diagrams/tutorial-task.svg)
 
 Because the story folder is on your disk, there is nothing to copy out: you review and
 commit with your normal tools while the agent is still running, or after it has exited.

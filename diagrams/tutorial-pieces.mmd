@@ -1,0 +1,28 @@
+flowchart LR
+  subgraph host["Your machine (you, the operator)"]
+    manifest["manifest<br/>~/.config/fenced/environments/project.yaml"]
+    workspace["workspace<br/>repos + stories/"]
+    notes["notes folder"]
+    cli["fenced commands"]
+  end
+  subgraph env["Environment 'project' (Docker)"]
+    proxy["egress proxy<br/>allow list"]
+    home[("private home")]
+    services["services<br/>FoundationDB, OpenBao, ..."]
+    gateway["agent gateway<br/>(optional)"]
+    subgraph sessions["Sessions"]
+      s1["agent in story A"]
+      s2["agent in story B"]
+    end
+  end
+  internet(("internet"))
+  cli -- "create / start / stop" --> env
+  manifest -. "describes" .-> env
+  workspace -- "read-only, story writable" --> sessions
+  notes -- "read-only /context" --> sessions
+  home --- sessions
+  sessions --> services
+  sessions --> gateway
+  sessions --> proxy
+  proxy -- "allowed hosts only" --> internet
+  gateway -- "allowed requests only" --> internet
