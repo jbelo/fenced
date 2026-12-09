@@ -1,46 +1,193 @@
 # Fenced tutorial
 
-This tutorial takes you from nothing to an agent working safely in a story folder. It
-takes about an hour, most of it building images. Each step says what to run, what you
-should see, and why it matters.
+Part 1 explains what Fenced is for and how its pieces fit together, with no commands.
+Part 2 takes you step by step from nothing to an agent working safely on a task.
+
+# Part 1: How Fenced is used
+
+## The problem
+
+A coding agent is most useful when it can read your code, run your tests and reach the
+services your code talks to. It is safest when it can't push, can't read your tokens,
+can't reach arbitrary hosts and can't touch the rest of your machine. Run it directly
+in your terminal and you get the first without the second.
+
+Fenced gives you both. It runs each agent in a Docker container where:
+
+- your code is visible, but **read-only**, except for the one task folder you hand over;
+- the network goes through a **proxy with an allow list**, or there is none at all;
+- the agent has its own **private home** (logins, settings, history), never yours;
+- notes and specs you want it to read are mounted **read-only**;
+- the services it needs (databases, queues, a vault) run beside it, started and stopped
+  **only by you**;
+- it has no Docker access and no Git or provider credentials.
+
+You stay in charge of everything that leaves the box: commits, pushes, tickets, and what
+the agent is allowed to reach.
+
+## What it is used for
+
+These are the situations Fenced was built for. Each links to the step in Part 2 that
+sets it up.
+
+**Hand one task to an agent.** You have a ticket. You create a story folder for it and
+open a story session there ([step 5](#5-open-sessions)). The agent reads the whole
+workspace, writes only in that folder, and runs the tests. You review its changes from
+your own terminal and commit and push them yourself.
+
+**Run several agents in parallel.** Three tickets, three story folders, three sessions on
+the same environment. Each agent can write only in its own story, so they can't trample
+each other. They share one home, so you log in to your agent tool once, and they share
+the same services.
+
+**Work against real dependencies.** Integration tests need FoundationDB, OpenBao,
+Redpanda or Cassandra. You declare them in the manifest; Fenced runs them on the
+environment's private network, with no ports open on your machine. Slow ones can be
+started only when a task needs them ([step 8](#8-add-services)).
+
+**Review a pull request or read a ticket.** Agents hold no tokens. The agent gateway holds
+them and answers only the requests your policy allows, such as "list pull requests in
+these three repositories" ([step 10](#10-github-and-shortcut-through-the-gateway-optional)).
+
+**Let agents suggest follow-up work.** An agent notices a flaky test or a missing check.
+It writes a short draft in its outbox; you collect drafts into your inbox and decide which
+become tickets ([step 9](#9-let-agents-propose-work-feedback-outbox)). Nothing it writes
+is ever run.
+
+**Keep separate contexts apart.** Work for a client and a personal project need different
+code, allow lists, services and logins. Each gets its own environment, with nothing
+shared between them.
+
+**Use a remote machine.** The same manifests work on an Ubuntu server or VM. You open
+sessions there over SSH, and collect agent feedback back to your laptop.
+
+**Change the rules while work goes on.** An agent needs a host you didn't allow. You add
+it to the manifest and apply it; open sessions can use it straight away. Removing a host
+cuts it off, including connections already open ([step 6](#6-control-the-network)).
+
+## The pieces
+
+Three words are used everywhere:
+
+| Word | What it is | Lifetime |
+|---|---|---|
+| **Manifest** | A file you write that says what you want: workspace, image, allow list, services. | As long as you keep it |
+| **Environment** | What Fenced builds from a manifest: proxy, private network, home volume, services. | Until you delete it; survives restarts |
+| **Session** | One agent container using an environment. | Until you exit it |
+
+The manifest's file name is the environment's name: `project.yaml` gives `project`.
+
+Here is how they fit together on your machine:
+
+```mermaid
+flowchart LR
+  subgraph host["Your machine (you, the operator)"]
+    manifest["manifest<br/>~/.config/fenced/environments/project.yaml"]
+    workspace["workspace<br/>repos + stories/"]
+    notes["notes folder"]
+    cli["fenced commands"]
+  end
+  subgraph env["Environment 'project' (Docker)"]
+    proxy["egress proxy<br/>allow list"]
+    home[("private home")]
+    services["services<br/>FoundationDB, OpenBao, ..."]
+    gateway["agent gateway<br/>(optional)"]
+    subgraph sessions["Sessions"]
+      s1["agent in story A"]
+      s2["agent in story B"]
+    end
+  end
+  internet(("internet"))
+  cli -- "create / start / stop" --> env
+  manifest -. "describes" .-> env
+  workspace -- "read-only, story writable" --> sessions
+  notes -- "read-only /context" --> sessions
+  home --- sessions
+  sessions --> services
+  sessions --> gateway
+  sessions --> proxy
+  proxy -- "allowed hosts only" --> internet
+  gateway -- "allowed requests only" --> internet
+```
+
+Sessions sit on a private network. The only ways out are the proxy, which checks every
+host against the allow list, and the gateway, which checks every request against its
+policy.
+
+## Who does what
+
+| You, on your machine | The agent, in its session |
+|---|---|
+| Write and edit manifests | Read the whole workspace and `/context` |
+| Create, start, stop and delete environments | Write in its story folder (and its home) |
+| Start and stop services | Use the services and allowed hosts |
+| Create story folders and open sessions | Run builds and tests |
+| Review, commit and push | Leave its changes in the story folder for you |
+| Collect feedback and curate tickets | Propose work in `/outbox` |
+| Hold tokens (in the gateway) | Ask the gateway for allowed reads |
+
+Fenced also writes a short guide into every session at `/context/fenced`, telling the
+agent which folders it can write, which hosts and services it has, and how to propose
+work. You don't need to repeat that in prompts.
+
+## The life of an environment
+
+You create an environment once and keep it for weeks. It moves between these states, and
+`fenced plan` always tells you which one it is in:
+
+```mermaid
+stateDiagram-v2
+  [*] --> created: create
+  created --> running: start
+  running --> stopped: stop
+  stopped --> running: start
+  running --> running: edit manifest + create (applied in place)
+  stopped --> retained: delete (home and data kept)
+  retained --> stopped: create (same home and data)
+  retained --> [*]: delete --purge (data removed)
+```
+
+The manifest is the source of truth. To change an environment you edit the manifest, run
+`fenced plan` to see what will happen, and run `fenced create` to apply it. Some changes
+apply while agents work (allow list, writable folders, context folders); others need a
+stop first (adding services), and `plan` says which.
+
+Data is hard to lose by accident: `stop` refuses while sessions are open unless you say
+so, `delete` keeps the home and service data, and only `delete --purge` removes them.
+
+## The life of a task
+
+A session is short-lived; the environment stays up between tasks. A typical task:
+
+```mermaid
+sequenceDiagram
+  actor You
+  participant F as Fenced
+  participant A as Agent (story session)
+  You->>You: create stories/sc-fix-timeouts (a worktree)
+  You->>F: fenced shell --env project --story sc-fix-timeouts
+  F->>A: container with the story writable, the rest read-only
+  A->>A: read code, edit in the story, run tests
+  A->>F: services, allowed hosts, gateway reads
+  A-->>You: changes in the story folder, visible at once on your machine
+  A->>A: optional: draft a follow-up in /outbox
+  You->>You: review the diff, commit, push
+  You->>F: exit the session (environment keeps running)
+  You->>F: fenced collect (drafts arrive in inbox/)
+```
+
+Because the story folder is on your disk, there is nothing to copy out: you review and
+commit with your normal tools while the agent is still running, or after it has exited.
+
+# Part 2: Step by step
+
+This part takes about an hour, most of it building images. Each step says what to run,
+what you should see, and why it matters.
 
 You need a Mac with Colima, or an Ubuntu 26.04 machine (ARM64 or AMD64) with Docker. You
 should be comfortable with a terminal and Git. You don't need to know Docker networking.
 
-## 1. What Fenced does
-
-A coding agent is useful, but you don't want it to have your whole machine. Fenced runs
-agents in Docker containers that can see your code without being able to damage it:
-
-- the workspace is mounted **read-only**, except for the folders you choose (usually one
-  story folder);
-- the network goes through a **proxy with an allow list**, or there is no network at all;
-- the agent has its own **private home**, not yours, and no Docker socket;
-- extra folders you want it to read (notes, specs) are mounted **read-only** at `/context`;
-- services it needs (databases, queues) run next to it, controlled only by you.
-
-Three words are used everywhere, so learn them first:
-
-| Word | What it is | Where it lives |
-|---|---|---|
-| **Manifest** | A file that says what you want: workspace, image, allow list, services. | `~/.config/fenced/environments/<name>.yaml` |
-| **Environment** | What Fenced builds from a manifest: proxy, networks, home volume, services. | Docker, plus state in `~/.local/state/fenced/` |
-| **Session** | One agent container using an environment. You can run several at once. | Docker; gone when you exit |
-
-The name of the manifest file is the name of the environment: `project.yaml` gives the
-environment `project`.
-
-An environment goes through these states, and `fenced plan` always tells you which one
-it is in:
-
-```text
-absent --create--> created --start--> running --stop--> stopped
-                                         ^                 |
-                                         +------start------+
-running/stopped --delete--> retained (data kept) --delete --purge--> absent
-```
-
-## 2. Install Fenced
+## 1. Install Fenced
 
 Fenced is installed from a Git checkout you have reviewed, into a protected folder that
 no agent can write to. The checkout uses [Nix](https://nixos.org/download/) for its own
@@ -75,7 +222,7 @@ bash host/bootstrap-ubuntu.sh --grant-docker-access          # shows the plan
 bash host/bootstrap-ubuntu.sh --apply --grant-docker-access  # does it; then log in again
 ```
 
-## 3. Prepare a workspace
+## 2. Prepare a workspace
 
 Agents work in one workspace folder. Repositories sit at its top level and are
 read-only to agents; each piece of work gets a folder under `stories/`, which you make
@@ -100,7 +247,7 @@ Every line should pass. Doctor only looks; it never changes anything.
 Keep Fenced itself, your manifests and any credentials **outside** the workspace. Fenced
 refuses to use a manifest stored inside a folder an agent can see.
 
-## 4. Build the images
+## 3. Build the images
 
 Fenced never downloads images by itself: you build them once, and every environment says
 which ones it uses. You need an **agent image** (the tools the agent gets) and a
@@ -127,7 +274,7 @@ docker image ls fenced-proxy:local
 (If you already have agent images, for example `go-agent-all:latest`, use those names
 below instead.)
 
-## 5. Create your first environment
+## 4. Create your first environment
 
 ### Write the manifest
 
@@ -155,8 +302,9 @@ What each option means:
   and all its subdomains. Add the model providers your agent needs, and nothing else yet.
 - `--context-folder notes=PATH`: a folder the agent reads at `/context/notes`. The folder
   must exist. Your edits to it show up in sessions straight away.
-- `--without-gateway`: no access to GitHub or Shortcut through the agent gateway. Section
-  11 explains the gateway; leave it out for now.
+- `--without-gateway`: no access to GitHub or Shortcut through the agent gateway.
+  [Step 10](#10-github-and-shortcut-through-the-gateway-optional) explains the gateway;
+  leave it out for now.
 
 Open `~/.config/fenced/environments/project.yaml`. `init` writes it as JSON, which is
 valid YAML, so you can keep it like that or rewrite it in YAML style. Either way it looks
@@ -212,7 +360,7 @@ ready. The plan now says `project [running]: no manifest changes`.
 If you have one manifest only, you can leave out `--env`; you can also set
 `FENCED_ENV=project`.
 
-## 6. Open sessions
+## 5. Open sessions
 
 ### A workspace session
 
@@ -266,7 +414,7 @@ Start your agent inside the session as you would anywhere else (`claude`, `codex
 ...). Its login and settings live in the environment's private home, so you log in once
 per environment, not once per session. All sessions of an environment share that home.
 
-## 7. Control the network
+## 6. Control the network
 
 ### See what is allowed
 
@@ -315,7 +463,7 @@ already open.
 
 If you want no network at all, use `egress: {mode: none}` (or `init --egress none`).
 
-## 8. Day-to-day commands
+## 7. Day-to-day commands
 
 ```sh
 fenced plan --env project                 # where am I, what would change
@@ -335,14 +483,14 @@ What survives what:
 
 After a plain `delete`, `fenced create --env project` brings the environment back with
 the same home. Only `--purge` destroys data, and it refuses if agents left feedback you
-haven't collected (section 10).
+haven't collected ([step 9](#9-let-agents-propose-work-feedback-outbox)).
 
 When you change the image, image tools, writable folders or context folders, run
 `fenced create --env project` again. Sessions already open keep what they started with;
 new sessions get the change. Changing capabilities or the proxy image needs a `stop`
 first, and `plan` tells you so.
 
-## 9. Add services
+## 8. Add services
 
 Agents often need a database or a queue. Declare it under `capabilities` and Fenced runs
 it on the environment's private network, with no ports on your machine. The bundled
@@ -375,7 +523,7 @@ fenced service stop --env project cassandra       # sessions keep running
 Agents can't start or stop services: only you can, from the host. The generated guide in
 `/context/fenced` tells the agent which services exist and how to reach them.
 
-## 10. Let agents propose work (feedback outbox)
+## 9. Let agents propose work (feedback outbox)
 
 An agent sometimes finds something worth a ticket. It can't write to your ticket folder,
 but you can give it an outbox:
@@ -419,7 +567,7 @@ reason. Nothing an agent writes is ever run, and you decide what becomes a real 
 To collect from other machines too, see
 [remote pull](host/INSTALL.md#remote-pull-and-forced-command).
 
-## 11. GitHub and Shortcut through the gateway (optional)
+## 10. GitHub and Shortcut through the gateway (optional)
 
 Agents have no tokens. If they need to read pull requests or stories, you run
 agent-gateway, a separate project: it holds the tokens and answers
@@ -444,7 +592,7 @@ agent-gateway documentation. Create the environment with
 `fenced create --env project --gateway-credentials dedicated` (asks for tokens once) or
 `shared` (reuses token files you already have).
 
-## 12. Move an existing agent home
+## 11. Move an existing agent home
 
 If you already have a Docker volume with an agent's home (logins, settings, history),
 copy it into a new environment instead of starting fresh. Close everything that uses the
@@ -459,7 +607,7 @@ fenced start --env project
 The old volume is only read, so it stays as your fallback. The import happens once,
 into an empty home; it never merges.
 
-## 13. When something goes wrong
+## 12. When something goes wrong
 
 | Message | Meaning | Fix |
 |---|---|---|
