@@ -24,6 +24,17 @@ class SetupTests(unittest.TestCase):
     def run_setup(self, rows=None):
         self.request.write_text(json.dumps({'version':1,'worktrees':rows or [self.row]}))
         return subprocess.run([str(SCRIPT),'apply',str(self.request),'--workspace-root',str(self.root)],capture_output=True,text=True)
+    def test_cli_requires_explicit_root_before_any_operation(self):
+        self.request.write_text(json.dumps({'version':1,'worktrees':[self.row]}))
+        before=self.git(self.repo,'show-ref')
+        for action in ('apply','window'):
+            result=subprocess.run([str(SCRIPT),action,str(self.request)],capture_output=True,text=True)
+            self.assertEqual(result.returncode,2)
+            self.assertIn('--workspace-root',result.stderr)
+        self.assertFalse(self.request.with_name('setup.json.result.json').exists())
+        self.assertFalse((self.workspace/'branch').exists())
+        self.assertEqual(self.git(self.repo,'show-ref'),before)
+
     def test_new_portable_replay(self):
         (self.repo/'untracked').write_text('preserve')
         r=self.run_setup(); self.assertEqual(r.returncode,0,r.stderr)

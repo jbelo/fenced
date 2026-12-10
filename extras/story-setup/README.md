@@ -17,13 +17,13 @@ on its understanding and proposed approach, and waits for explicit go-ahead befo
 implementation or full review. Meta does not launch Pi or start the story work.
 
 The agent prepares the template/brief and a JSON request inside an existing
-`~/exoscale/stories/<workspace>/`. Review the request, then run on the host:
+`<host-workspace>/stories/<workspace>/`. Review the request, then run on the host:
 
 ```sh
-story-setup apply ~/exoscale/stories/sc-123-example/setup.json
+story-setup apply /host/workspace/stories/sc-123-example/setup.json --workspace-root /host/workspace
 ```
 
-Use `--workspace-root PATH` for another root. Repository names are direct children
+`--workspace-root PATH` is required for both `apply` and `window`; there is no default. Repository names are direct children
 of that root. The request cannot supply credentials, URLs, commands, or Git options.
 The host's configured `origin` and authentication are used. Repositories and their
 Git configuration must be trusted host checkouts; do not grant agents write access
@@ -91,7 +91,7 @@ If tmux fails after Git succeeds, the receipt has `status: tmux_failed` and
 `git_status: complete`. Fix the host session/window issue, then run:
 
 ```sh
-story-setup window ~/exoscale/stories/sc-123-example/setup.json
+story-setup window /host/workspace/stories/sc-123-example/setup.json --workspace-root /host/workspace
 ```
 
 This locks the receipt, validates the request hash and existing worktrees, and
@@ -107,7 +107,8 @@ Do not edit a completed request to add tmux: its receipt pins the exact request 
 For a Git-only request (including older receipts without git_status), run:
 
 ```sh
-story-setup window ~/exoscale/stories/rv-123-example/setup-review.json \
+story-setup window /host/workspace/stories/rv-123-example/setup-review.json \
+  --workspace-root /host/workspace \
   --session review --window rv-example
 ```
 
@@ -116,7 +117,8 @@ worktree branches/commits, and records the operator-supplied settings in the rec
 `window_request`. It leaves the request bytes unchanged and does not fetch or create
 worktrees. Both flags are required together; they cannot override settings in a
 request or prior migration. On a window failure, the settings remain in the receipt;
-retry `story-setup window` with the same request and no flags. A successful recorded
+retry `story-setup window` with the same request and `--workspace-root`, without
+`--session`/`--window`. A successful recorded
 window cannot be duplicated. Existing occupied windows are not adopted automatically.
 
 ## Portable host profiles
@@ -131,16 +133,50 @@ The handoff is tested with local Git fixtures on Ubuntu 24.04 ARM64 and Ubuntu
 26.04 AMD64. Ubuntu 26.04 ARM64 revalidation and external authenticated fetch
 remain separate validation requirements.
 
-## Profile-session host paths
+## Manifest-session host paths
 
-`fenced meta` and `fenced story` expose `FENCED_HOST_WORKSPACE` and
-`FENCED_HOST_CHECKOUT` as path metadata inside the container. Setup skills use
-these values to produce a host command via the selected checkout's
-`fenced exec story-setup`, always supplying `--workspace-root`. This does not mount
-the host checkout or provide host credentials. Legacy launchers supply the workspace
-mapping; when checkout metadata is absent, the skill asks for the host command
-environment instead of assuming ~/.local/bin or ~/exoscale.
+The generated `/context/fenced/AGENTS.md` provides `Environment name`, `Host workspace
+root` and `Host story-entry command`. These are host facts, not container paths.
+The host root is the normalized absolute manifest workspace.root, on both Mac and VM.
+A story session includes its validated absolute host story path; a workspace-wide
+session includes a quoted stories/<story> template requiring substitution. Commands
+are shell-quoted. Entry starts a sandbox shell, not Pi; workflow skills own subsequent
+agent launch and authorization. Retired profile commands and FENCED_HOST_* variables
+are not a manifest-session interface. The two existing workflow skills remain here
+until their separately coordinated move; this task does not migrate them.
 
-Select the private template with `fenced template /host/path/to/memty` before
-starting a new profile session. See [Memty](../memty/README.md) for the read-only
-mount and host-specific paths. No template copy into the agent home is required.
+## Version 1 request/receipt contract for external workflow skills
+
+Run the reviewed host tool (for example `fenced exec story-setup apply REQUEST
+--workspace-root ROOT`), never inside an agent session. Obtain ROOT from trusted
+session guide facts or the operator; do not infer it from container /workspace.
+REQUEST must already exist in ROOT/stories/<workspace>/; its destinations must be
+absent siblings. The request is bounded to 64 KiB, contains 1–20 worktrees and rejects
+unknown/duplicate fields. Required root fields: integer version=1 and worktrees;
+optional tmux={session,window}. Each worktree requires repository, destination, branch,
+base and mode; optional expected_commit is a full lowercase 40- or 64-hex commit ID.
+repository is a direct-child trusted checkout; destination is root-relative.
+Branch/base must be valid Git branch names. Mode/new/existing semantics and tmux
+preconditions are described above. No request shell command, URL or credentials.
+
+On success stdout is the absolute REQUEST.result.json path (exit 0). Argument errors
+exit 2; validation/operation errors exit 1 with stderr. A preflight failure may have
+no receipt. Once created exclusively, the receipt is retained on every failure;
+its presence is not proof of success. Consumers must verify version=1,
+request_sha256 against the exact original bytes (not reserialized JSON), status=complete
+and the entire ordered worktrees list against their request/pinned commits.
+Each created row records repository, destination, branch and commit; verified rows
+also include upstream (null for new, origin/base for existing) and portability.
+Partial rows can be present in failed receipts. git_status=complete appears only
+after all Git work succeeds. Requested tmux success includes status=complete,
+session/window names, session_id/window_id/pane_id and host directory. Never equate
+a host tmux window with a Fenced session or a running agent.
+
+States are in_progress, failed, tmux_failed and complete; failures include error.
+There is no automatic rollback: fetch may update refs, and already-created worktrees
+remain. Never discard a failed receipt to replay. Only window recovery is built in,
+with the unchanged request hash, complete Git state and branch/commit revalidation;
+it never fetches or creates worktrees. See the recovery commands above. Original
+checkout status is preserved (not required initially clean); new worktrees are
+verified clean and their expected upstreams checked. External skills must retain
+these distinctions when deciding whether to hand off or report a blocker.

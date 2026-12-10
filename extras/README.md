@@ -1,6 +1,6 @@
 # Optional extras
 
-- [Story setup](story-setup/README.md): meta-agent setup skills and a host-side JSON-to-worktree handoff.
+- [Story setup](story-setup/README.md): host-side JSON-to-worktree request/receipt contract (explicit workspace root), plus existing workflow skills.
 
 Each extra keeps its setup commands, configuration, and documentation in its
 own directory. Run its Makefile from the harness repository; consult its README

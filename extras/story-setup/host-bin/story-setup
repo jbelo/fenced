@@ -240,7 +240,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['apply', 'window'])
     parser.add_argument('request', type=Path)
-    parser.add_argument('--workspace-root', type=Path, default=Path.home() / 'exoscale')
+    parser.add_argument('--workspace-root', type=Path, required=True,
+                        help='Host workspace containing repositories and stories (no default)')
     parser.add_argument('--session', help='Host session for a completed Git-only request (window action only)')
     parser.add_argument('--window', help='New window name; requires --session')
     args = parser.parse_args()
