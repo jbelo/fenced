@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import shlex
 import stat
 import uuid
 
@@ -191,7 +192,7 @@ def owner_skills(folder, roots):
 OUTBOX = b'''---\nname: fenced-outbox\ndescription: Propose an owner-curated ticket through the session feedback outbox.\n---\n# Propose feedback\nUse /outbox only when mounted. Write UTF-8 Markdown to a lowercase-slug.tmp, close\nit, then rename to lowercase-slug.md. Required frontmatter is story (a short title);\npriority (low/medium/high/critical) and project (slug) are optional. A nonempty body\nis required; Problem/Goal/Scope/Implementation Notes/Acceptance Criteria headings\nare recommended. Maximum 256 KiB. No status, provenance, paths, attachments or links\nas filesystem entries. Never write /workspace/stories/_TODO or the host inbox.\nThis submits a proposal, not a task assignment. The host supplies provenance and\ncollects it as status: inbox. No credentials, network or host actions are needed.\n'''
 
 
-def assemble(manifest, writes=None):
+def assemble(manifest, writes=None, *, environment=None, story_path=None):
     entries = catalog(); reserved = reserved_names(entries)
     selected = sorted(manifest['capabilities']) + manifest.get('guidance', {}).get('extras', [])
     skills = {}; fragments = []; origins = {}; source_hashes = {}
@@ -236,6 +237,19 @@ def assemble(manifest, writes=None):
              'Internal enabled service aliases bypass the proxy. Endpoint declarations are not readiness evidence.',
              'FENCED_SESSION_HOST is this session’s internal DNS callback name. Bind listeners to the container interface; all same-network members can reach them. No host port is published.',
              'For on-demand services ask the host operator to start the service; agents cannot provision/start host resources.', '']
+    if environment is not None:
+        m.name(environment)
+        host_story = str(story_path) if story_path is not None else str(Path(w['root'])/'stories/<story>')
+        command = shlex.join(['fenced', 'shell', '--env', environment, '--story', host_story])
+        lines += ['## Host session entry', f'Environment name: `{environment}`',
+                  f"Host workspace root: `{w['root']}`",
+                  'Host story-entry command (run on the host, not in this session):',
+                  '```sh', command, '```']
+        if story_path is None:
+            lines += ['Workspace-wide session: replace <story> with the story directory beneath the host workspace stories/ directory.']
+        lines += ['Host paths are not container paths: /workspace maps to the host workspace root above.',
+                  'The story must exist beneath stories/ and an allowed writable subtree.',
+                  'This command opens a sandbox shell; it does not launch Pi.', '']
     if manifest.get('feedback') == 'outbox':
         lines += ['Feedback: /outbox is writable for this session only. Use fenced-outbox (.tmp then rename); it supersedes legacy backlog-ticket inbox/_TODO advice.', '']
     lines += fragments

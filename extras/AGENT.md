@@ -45,9 +45,9 @@ endpoint. A running agent session may outlive a stopped gateway; report
 unavailability to the host operator. Provider credentials and policy remain
 outside the agent. Readiness does not establish provider authentication.
 
-Story setup sessions expose `FENCED_HOST_WORKSPACE` and, for profile launches,
-`FENCED_HOST_CHECKOUT` as host-path metadata for exact host handoff commands.
-These paths do not grant host access; follow the installed story setup skill.
+Manifest sessions provide the environment name, host workspace root and host story-entry
+command in `/context/fenced/AGENTS.md`. These host paths do not grant host access;
+do not infer them from container paths or retired `FENCED_HOST_*` variables.
 
 For manifest environments, `http://agent-gateway:8080` is environment-local. The
 operator supplies the instance and endpoint configuration; a default address does

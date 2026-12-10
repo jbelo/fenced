@@ -961,7 +961,8 @@ class Environment:
                     any(m.within(selected, w) for w in writes), 'story must be beneath stories and an allowed writable subtree')
             writes = [selected]
         import fenced_guidance as guidance
-        prepared = guidance.assemble(self.manifest, ['/workspace/' + str(p.relative_to(root)) for p in writes])
+        prepared = guidance.assemble(self.manifest, ['/workspace/' + str(p.relative_to(root)) for p in writes],
+                                     environment=self.name, story_path=selected if story else None)
         self.preflight()
         observed, sessions, plan = self.observation()
         require(m.resource_manifest(self.record['manifest']) == m.resource_manifest(self.manifest), 'manifest changed; reconcile before launching')

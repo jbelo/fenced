@@ -2133,3 +2133,16 @@ generations are not recursively chmodded. Legacy single-file mounts keep their
 existing fully-stopped layout migration requirement. Installing code alone changes
 no environment. Restrictive edits still fence the proxy before target publication;
 acknowledgement/fallback and no-broader-policy recovery remain unchanged.
+
+### Host story-entry facts in generated guidance
+
+Each manifest session's `/context/fenced/AGENTS.md` includes `Environment name`,
+`Host workspace root` and `Host story-entry command (run on the host, not in this
+session)`. The name is the selected manifest name; the root is its normalized
+absolute workspace.root on the executing host (Mac or Linux). A selected story uses
+the already validated resolved host story path. The fenced shell --env NAME --story
+PATH command is shell-quoted, opens a sandbox shell, and does not launch Pi.
+Workspace-wide sessions instead show host-root/stories/<story> and explicitly require
+replacing <story>; this is a template, not an existing story. Existing stories and
+writable-subtree admission checks remain authoritative. `/workspace` maps to the
+host root; workflow skills must not guess host paths or rely on retired metadata vars.

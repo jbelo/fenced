@@ -2,6 +2,7 @@
 import copy
 import json
 import os
+import shlex
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
@@ -26,6 +27,34 @@ class GuidanceTests(fixtures.EnvironmentTests):
         self.manifest['context']=[{'source':str(self.context),'name':'personal','skills':'.'}]
         self.path.write_text(json.dumps(self.manifest))
         return self.instance().manifest
+
+    def test_host_entry_facts_mac_vm_and_shell_quoting(self):
+        for host in ('/Users/operator/project space', '/home/ubuntu/workspace'):
+            with self.subTest(host=host):
+                manifest=copy.deepcopy(self.instance().manifest)
+                manifest['workspace']['root']=host
+                story=Path(host)/"stories/sc-owner's review"
+                guide=g.assemble(manifest, environment='dev', story_path=story)['guide'].decode()
+                self.assertIn('Environment name: `dev`',guide)
+                self.assertIn(f'Host workspace root: `{host}`',guide)
+                command=guide.split('```sh\n')[1].split('\n```')[0]
+                self.assertEqual(shlex.split(command),['fenced','shell','--env','dev','--story',str(story)])
+                self.assertIn('run on the host, not in this session',guide)
+                self.assertIn('does not launch Pi',guide)
+                meta=g.assemble(manifest,environment='dev')['guide'].decode()
+                template=meta.split('```sh\n')[1].split('\n```')[0]
+                self.assertEqual(shlex.split(template)[-1],host+'/stories/<story>')
+                self.assertIn('replace <story>',meta)
+
+    def test_actual_story_session_bundle_has_validated_host_entry(self):
+        self.execute('create')
+        session=self.execute('session',story='a/',command='true')
+        bundle=self.instance().directory/'guidance'/session['session_id']
+        guide=(bundle/'AGENTS.md').read_text()
+        command=guide.split('```sh\n')[1].split('\n```')[0]
+        self.assertEqual(shlex.split(command),['fenced','shell','--env',self.instance().name,
+                                             '--story',str(self.workspace/'stories/a')])
+        self.assertNotIn('replace <story>',guide)
 
     def test_selected_extras_and_core(self):
         self.manifest['capabilities']={'openbao':{'mode':'managed','start':'on-demand'}}
