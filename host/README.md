@@ -115,7 +115,7 @@ The base/story-setup path is verified on Ubuntu 26.04 AMD64. Earlier ARM64
 evidence used Ubuntu 24.04; 26.04 ARM64 and Mac rechecks are deferred. External
 Git authentication and other service extras remain separate validation work.
 
-Selecting story-setup checks host tools and required agent skills before Docker
+Selecting story-setup checks host tools (no bundled workflow skills) before Docker
 mutation. Initialization never applies setup requests or creates host tmux sessions.
 Review the agent request, then run `story-setup apply REQUEST --workspace-root ROOT`
 on the host; create the requested host tmux session first. See the

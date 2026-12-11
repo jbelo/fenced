@@ -1,0 +1,7 @@
+{
+  "id": "story-setup",
+  "guidance": {
+    "fragment": "agent-context.md",
+    "skills": []
+  }
+}

@@ -1,6 +1,6 @@
 # Optional extras
 
-- [Story setup](story-setup/README.md): host-side JSON-to-worktree request/receipt contract (explicit workspace root), plus existing workflow skills.
+- [Story setup](story-setup/README.md): host-side JSON-to-worktree request/receipt contract (explicit workspace root); workflow skills are supplied by the owner’s memty context.
 
 Each extra keeps its setup commands, configuration, and documentation in its
 own directory. Run its Makefile from the harness repository; consult its README

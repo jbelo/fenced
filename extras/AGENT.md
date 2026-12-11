@@ -10,7 +10,7 @@ These installed files are self-contained; access to the fenced checkout is not n
 
 | Extra | Purpose / default endpoint | Skill |
 | --- | --- | --- |
-| Story setup | Prepare story briefs and JSON requests under `/workspace/stories`; await host Git and tmux setup receipts | `story-implementation-setup`, `story-review-setup` |
+| Story setup | Host setup capability; workflow skills require an explicitly declared memty context skill folder | None bundled |
 | Agent gateway | Live GitHub/Shortcut reads including PR feedback and private PR-description images (`github pr attachment`, mandatory `--output`, 4 MiB, no overwrites; `exoscale/kms`, workspace `exoscale`); `http://agent-gateway:8080`; `agentctl` in gateway/all images | `agent-gateway` |
 | Cassandra | Identities/API keys in `idstore`; `cassandra:9042` | `cassandra-connect` |
 | OpenBao | Secrets API: preserve `BAO_ADDR`, `BAO_CACERT` and `BAO_TOKEN_FILE` supplied to the session | `openbao-connect` |

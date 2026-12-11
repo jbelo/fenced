@@ -76,7 +76,27 @@ class GuidanceTests(fixtures.EnvironmentTests):
             if capability:
                 value['capabilities']={key:{'mode':'managed','version':'1','start':'on-demand'}}
             else: value['guidance']={'extras':[key]}
-            with self.subTest(extra=key): self.assertTrue(g.assemble(value)['skills'])
+            with self.subTest(extra=key):
+                rendered=g.assemble(value)
+                self.assertEqual(set(rendered['skills']),
+                                 {g.metadata((path / skill / 'SKILL.md').read_bytes()) for skill in desc['guidance']['skills']})
+                self.assertTrue(rendered['guide'])
+
+    def test_story_setup_is_valid_without_workflow_skills(self):
+        names={'story-review-setup','story-implementation-setup'}
+        self.assertFalse(names & set(g.assemble(self.instance().manifest)['skills']))
+        self.manifest['guidance']={'extras':['story-setup']}
+        self.path.write_text(json.dumps(self.manifest))
+        manifest=self.instance().manifest
+        self.assertEqual(g.inventory(manifest),[])
+        self.assertIn('supplies no workflow skills',g.assemble(manifest)['guide'].decode())
+        for name in names:self.skill(name, 'Synthetic owner workflow')
+        manifest=self.select()
+        rendered=g.assemble(manifest)
+        self.assertEqual(set(rendered['skills']),names)
+        self.assertTrue(all(origin=='context:personal' for origin in rendered['origins'].values()))
+        registry=(Path(__file__).resolve().parents[2]/'extras/agent-skills.list').read_text()
+        self.assertNotIn('story-setup/skills/',registry)
 
     def test_snapshot_is_immutable_and_includes_resources(self):
         folder=self.skill();(folder/'reference.txt').write_text('before')

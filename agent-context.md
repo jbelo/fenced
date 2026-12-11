@@ -162,3 +162,7 @@ home is needed for manifest sessions; each new session snapshots the selected se
 Manifest sessions advertise FENCED_SESSION_HOST on their internal network for
 application-owned authenticated callbacks. OpenBao TLS sessions supply CA/token
 file paths, never private keys. Selected kms guidance includes a scoped test helper.
+
+Story review/implementation setup skills are owner-provided memty context skills,
+not bundled Fenced skills. Consult the generated guide's managed-skills list and
+Host session entry facts; report missing workflow skills instead of guessing commands.

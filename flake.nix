@@ -73,7 +73,9 @@
                   for file in ${dir}/model-capability.json ${dir}/agent-guidance.json; do
                     if [ -f "$file" ]; then cp "$file" "$out/lib/guidance-extras/${builtins.baseNameOf dir}/"; fi
                   done
-                  cp -R ${dir}/skills "$out/lib/guidance-extras/${builtins.baseNameOf dir}/"
+                  if [ -d ${dir}/skills ]; then
+                    cp -R ${dir}/skills "$out/lib/guidance-extras/${builtins.baseNameOf dir}/"
+                  fi
                 '' else "") extraDirs}
                 install -m 0644 ${./host/lib/fenced_context.py} "$out/lib/fenced_context.py"
                 install -m 0644 ${./host/lib/fenced_model.py} "$out/lib/fenced_model.py"

@@ -1,20 +1,38 @@
-# Story setup handoff
+# Story setup host handoff
 
-Host-side Git setup for workspaces prepared by `meta-shell`. No service, credentials
-in containers, image rebuild, or new network permission is needed. Python 3.9+ and
-host Git are required. Existing host setup skills continue to support host-only use;
-the installed agent skills implement the container handoff.
+General host-side Git worktrees and tmux setup from a reviewed JSON request. Python
+3.9+, Git and tmux are host prerequisites; no agent credentials or network grants are
+needed. The host tool, its tests and the request/receipt contract below stay in Fenced.
+It does not prepare a workflow brief, copy templates, enter a sandbox or launch Pi.
 
-Install with `./fenced install` from the reviewed checkout; refresh skills with generated manifest session guidance.
-The authoritative container skills and host command are maintained in this extra.
+## Workflow skills moved to memty
 
-The agent supplies the exact host command, including the required `apply` action
-and the host request path. It does not search for the host executable inside the
-container. `window` is reserved for completed-Git window retries or migrations.
-After verifying the completed setup, meta supplies a tailored, ready-to-paste Pi
-prompt for the story workspace. Pi first investigates read-only, briefs the operator
-on its understanding and proposed approach, and waits for explicit go-ahead before
-implementation or full review. Meta does not launch Pi or start the story work.
+`story-review-setup` and `story-implementation-setup` now live in the owner's memty
+repository at `meta-skills/<name>/SKILL.md` (introduced in memty e364cb6). Fenced no
+longer ships or installs them. To supply them, the operator can declare the existing
+read-only context folder's skill subpath in a manifest, for example:
+
+```yaml
+context:
+  - name: memty
+    source: /absolute/host/path/to/memty
+    skills: meta-skills
+```
+
+This is an example, not a default path or authorization to change an environment.
+Fenced validates/snapshots these operator-owned skills at session start and lists them
+as `context:memty`. Without that context declaration, these workflows are absent.
+Template copying is the workflow's responsibility; exclude `.git/` and `meta-skills/`
+when copying `/context/memty` into a story. Existing imported home copies are not
+removed; manifest session overlays expose only the declared skill set.
+
+Compatibility: `guidance.extras: [story-setup]` stays valid and supplies only a short
+availability fragment, **no skills**. The host-profile descriptor likewise has no
+skill prerequisites and retains its host tools. Selecting this extra does not select
+memty or provision anything. The host tool is available through `fenced exec story-setup`
+without selecting a workflow. Live manifest changes/distribution remain owner actions.
+
+## Host operation
 
 The agent prepares the template/brief and a JSON request inside an existing
 `<host-workspace>/stories/<workspace>/`. Review the request, then run on the host:
@@ -124,7 +142,7 @@ window cannot be duplicated. Existing occupied windows are not adopted automatic
 ## Portable host profiles
 
 Select `"extras": ["story-setup"]` in a Fenced host profile. The extra-owned
-`host-profile.json` declares host tools and agent skills; profile planning and
+`host-profile.json` declares host tools and no agent skills; profile planning and
 initialization check these before mutating Docker resources. No service, Git fetch
 or tmux window is started by initialization. The reviewed `story-setup apply`
 command remains an explicit host action, and the requested tmux session must exist.
@@ -142,8 +160,8 @@ A story session includes its validated absolute host story path; a workspace-wid
 session includes a quoted stories/<story> template requiring substitution. Commands
 are shell-quoted. Entry starts a sandbox shell, not Pi; workflow skills own subsequent
 agent launch and authorization. Retired profile commands and FENCED_HOST_* variables
-are not a manifest-session interface. The two existing workflow skills remain here
-until their separately coordinated move; this task does not migrate them.
+are not a manifest-session interface. The workflow skills are supplied only by the
+explicitly declared memty context skill subpath above.
 
 ## Version 1 request/receipt contract for external workflow skills
 
