@@ -380,3 +380,23 @@ The VM's existing Squid 5.7 validation image returned malformed bytes in scratch
 checks; Fenced refuses the acknowledgement and keeps the proxy fenced. A disposable
 Debian 13/Squid 6.13 image passed the same checks. This change does not replace any
 installed image: verify a compatible proxy image before rolling out live policy edits.
+
+## Extended keys in existing homes
+
+Fresh homes receive the shipped tmux config with `extended-keys on` and the
+`xterm*:extkeys` and `tmux*:extkeys` terminal features. `on` forwards extended keys
+when applications request them; it is deliberately not `always`.
+Existing/imported homes retain their own `~/.tmux.conf`; installation does not
+rewrite them. The owner may run this one-line fix **inside the affected agent
+session** to persist both features and load them into its current tmux server:
+
+```sh
+printf '%s\n' "set -as terminal-features 'xterm*:extkeys'" "set -as terminal-features 'tmux*:extkeys'" >> ~/.tmux.conf && tmux set -as terminal-features 'xterm*:extkeys' && tmux set -as terminal-features 'tmux*:extkeys'
+```
+
+Detach and reattach the inner tmux client afterward; features are determined on
+attach. Retain `set -s extended-keys on` in custom configs (not `always`). This
+allows both the current forced xterm terminal type and a future tmux terminal type.
+The outer terminal/host tmux must also support extended keys, and the application
+must request them. Check the reattached client with
+`tmux display-message -p '#{client_termfeatures}'` for `extkeys`.
