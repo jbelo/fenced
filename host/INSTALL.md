@@ -400,3 +400,10 @@ allows both the current forced xterm terminal type and a future tmux terminal ty
 The outer terminal/host tmux must also support extended keys, and the application
 must request them. Check the reattached client with
 `tmux display-message -p '#{client_termfeatures}'` for `extkeys`.
+
+To discover this machine's declared and recorded environments, run `fenced list`
+(or `fenced list --json` for the version 1 format documented in SPEC.md). This
+read-only inventory writes no state and lists disk names even without Docker.
+Row diagnostics do not change its successful exit code; unknown state is not
+proof that resources are absent. NEEDS-CREATE reports applicable planner changes,
+not an unfinished operation journal (which appears in NOTES).

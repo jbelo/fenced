@@ -7,10 +7,21 @@ import fenced_observe as observe
 import fenced_state as state
 
 
-def _inputs(filename, writable, pool_directory, directory):
-    manifest = model.load_manifest(filename, writable)
-    roots = model.workspace_boundaries(writable=writable, selected=filename)
-    snapshot, roots = state.load(directory, filename, manifest, roots)
+def _inputs(filename, writable, pool_directory, directory, listing_roots=None):
+    if listing_roots is None:
+        manifest = model.load_manifest(filename, writable)
+        roots = model.workspace_boundaries(writable=writable, selected=filename)
+    else:
+        roots = list(listing_roots)
+        if filename.exists():
+            model.protected(filename, roots)
+            manifest = model.normalize(model.read_data(filename), filename, roots)
+        else:
+            record = state.read_json(directory / 'record.json', roots)
+            model.require(record is not None, 'state directory has no record')
+            manifest = model.normalize(record['manifest'], filename, roots, snapshot=True)
+
+    snapshot, roots = state.load(directory, filename, manifest, roots, allow_missing_manifest=listing_roots is not None)
     names = {v[7:] for v in manifest['storage'].values() if v.startswith('shared:')}
     if snapshot['record']:
         names.update(snapshot['record'].get('pools', []))
@@ -25,25 +36,25 @@ def _inputs(filename, writable, pool_directory, directory):
     return manifest, snapshot, pools
 
 
-def plan(filename, writable=(), pool_directory=None, session=None, docker=None):
+def plan(filename, writable=(), pool_directory=None, session=None, docker=None, *, listing_roots=None):
     filename = Path(filename)
     directory = Path.home() / '.local/state/fenced/environments' / filename.stem
-    roots = model.workspace_boundaries(writable=writable, selected=filename)
+    roots = model.workspace_boundaries(writable=writable, selected=filename) if listing_roots is None else listing_roots
     with state.environment_lock(directory, roots), ExitStack() as locks:
-        manifest, snapshot, pools = _inputs(filename, writable, pool_directory, directory)
+        manifest, snapshot, pools = _inputs(filename, writable, pool_directory, directory, listing_roots)
         pool_root = Path(pool_directory) if pool_directory else Path.home() / '.local/state/fenced/pools'
         names = {v[7:] for v in manifest['storage'].values() if v.startswith('shared:')}
         if snapshot['record']: names.update(snapshot['record'].get('pools', []))
         for name in sorted(names):
             locks.enter_context(state.environment_lock(pool_root / '.locks' / name, roots))
-        if (manifest, snapshot, pools) != _inputs(filename, writable, pool_directory, directory):
+        if (manifest, snapshot, pools) != _inputs(filename, writable, pool_directory, directory, listing_roots):
             raise state.Changed('pool inputs changed while taking locks; retry')
         if session is not None:
             model.identifier(session)
         from fenced_guidance import inventory
-        guidance = {'skills': inventory(manifest)}
+        guidance = {'skills': inventory(manifest) if listing_roots is None else []}
         runtime, observed, sessions, conflicts, warnings = observe.observe(filename.stem, manifest, snapshot, pools, docker)
-        if (manifest, snapshot, pools) != _inputs(filename, writable, pool_directory, directory):
+        if (manifest, snapshot, pools) != _inputs(filename, writable, pool_directory, directory, listing_roots):
             raise state.Changed('protected inputs changed during observation; retry')
         inner = None
         if observed is not None:
@@ -97,7 +108,7 @@ def plan(filename, writable=(), pool_directory=None, session=None, docker=None):
             # preflight, resolve images or execute any lifecycle/helper operation.
             from fenced_environment import Environment
             from fenced_service_reconcile import network_blockers
-            candidate = Environment(filename, docker)
+            candidate = Environment(filename, docker, validated_inputs=(manifest, roots))
             candidate.snapshot = snapshot
             for message in network_blockers(candidate):
                 key = message.split(':', 1)[0]
@@ -120,6 +131,15 @@ def plan(filename, writable=(), pool_directory=None, session=None, docker=None):
     return result, code
 
 
+def needs_create(result):
+    """The same apply-changes branch used by the human plan summary."""
+    plan = result.get('plan')
+    return bool(plan and plan['environment_id'] and plan['state'] != 'retained'
+                and not plan['requires_new_environment']
+                and not any(c['stop_required'] for c in plan.get('impact', []))
+                and plan['changes'] and not result.get('conflicts'))
+
+
 def summary(result):
     """Three human-facing bullets; never a second planner or authorization."""
     plan = result.get('plan')
@@ -139,7 +159,7 @@ def summary(result):
             actions.append('run create, then start (or shell)')
     elif plan and state_name == 'retained':
         actions.append('run create to reuse retained resources before start or shell')
-    elif changes and not result.get('conflicts'):
+    elif needs_create(result):
         breaking=[s['name'] for s in result.get('service_cohorts',[]) if s['impact']=='breaking']
         actions.append('exit breaking sessions or run create --sessions: '+', '.join(breaking) if breaking else 'run create to apply affected components; existing sessions continue')
         if all(c['class']=='new-sessions-only' for c in changes):actions.append('new sessions only; old launch grants remain until exit')

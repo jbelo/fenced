@@ -519,6 +519,7 @@ The slice-6 command table supersedes the earlier temporary coexistence policy.
 | `start` | Start automatic services and establish readiness |
 | `stop [--sessions]` | Refuse active sessions unless explicitly selected; stop services |
 | `delete [--purge] [--sessions]` | Verified removal with retention/purge and session protection |
+| `list [--json]` | Read-only local manifest/record inventory, planner state, active sessions and needs-create; row diagnostics do not fail enumeration |
 | `plan`, `validate` | Manifest plan/validation; missing selection points to manifest setup |
 | `meta`, `launch` | Error: use `shell --env NAME` |
 | `story` | Error: use `shell --env NAME --story PATH` |
@@ -2146,3 +2147,32 @@ Workspace-wide sessions instead show host-root/stories/<story> and explicitly re
 replacing <story>; this is a template, not an existing story. Existing stories and
 writable-subtree admission checks remain authoritative. `/workspace` maps to the
 host root; workflow skills must not guess host paths or rely on retired metadata vars.
+
+### List known environments
+
+`fenced list [--json]` is read-only and needs no environment selector. It lists the
+sorted union of `~/.config/fenced/environments/*.yaml` and directories under
+`~/.local/state/fenced/environments/`. No files, locks or resources are created.
+The table columns are NAME, MANIFEST, RECORD, STATE, SESSIONS, NEEDS-CREATE, NOTES.
+RECORD means `record.json` is present; an empty state directory is still listed.
+State and active sessions use the existing planner/observer (not readiness probes).
+An orphan record uses its validated manifest snapshot for observation only.
+
+JSON version 1 is `{ "version": 1, "environments": [...] }`. Each row has `name`
+(string), `manifest_present` and `record_present` (booleans), `state` (planner state
+or `unknown`), `active_sessions` (integer or null), `needs_create` (boolean or null),
+`session_impact` (counts `stale`, `breaking`, `unknown`, or null), and `diagnostics`
+(an array of `{ "code": string, "message": string }`). Unknown values render `?`.
+`needs_create` uses exactly the plan summary's “run create to apply affected
+components” branch: applicable changes, existing non-retained environment, no
+conflicts/new-environment requirement/stop-first impact. It does not describe an
+unfinished operation; those appear as `unfinished_create`, `unfinished_delete`
+or `unfinished_purge` diagnostics. Orphans have null `needs_create`.
+Legacy sessions without launch evidence count as unknown, not current.
+
+Invalid entries, lock contention and incomplete/unavailable Docker inspection are
+row diagnostics; inspection failure never means absence or zero sessions. No raw
+parser excerpts or draft/config contents appear in diagnostics. Exit 0 means the
+disk inventory was enumerated (even with bad rows or Docker unavailable); exit 1
+means enumeration failed; exit 2 means invalid CLI arguments. This is not a
+lifecycle permission or health check.

@@ -81,6 +81,12 @@ class EntrypointTests(unittest.TestCase):
         self.assertEqual(result.stdout, '')  # Fake Nix would print its invocation.
         self.assertEqual((self.checkout / '.fenced-install.json').read_text(), '{}')
 
+    def test_list_does_not_select_an_environment(self):
+        self.env['FENCED_ENV'] = 'ignored'
+        result = self.run_entry('list', '--json')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['args'][-3:], ['fenced-environment', 'list', '--json'])
+
     def test_model_is_additive(self):
         args = json.loads(self.run_entry('model', 'plan', '--env', 'company').stdout)['args']
         self.assertEqual(args[-5:], ['--command', 'fenced-model', 'plan', '--env', 'company'])

@@ -190,11 +190,11 @@ def capability_adapters(environment):
 
 
 class Environment:
-    def __init__(self, filename, docker=None):
+    def __init__(self, filename, docker=None, *, validated_inputs=None):
         self.filename = Path(filename)
         self.name = self.filename.stem
-        self.manifest = m.load_manifest(self.filename)
-        self.roots = m.workspace_boundaries(selected=self.filename)
+        self.manifest, self.roots = validated_inputs if validated_inputs is not None else (
+            m.load_manifest(self.filename), m.workspace_boundaries(selected=self.filename))
         self.directory = Path.home() / '.local/state/fenced/environments' / self.name
         self.docker = docker or Docker(self.manifest['runtime']['context'])
         self.snapshot = None

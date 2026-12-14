@@ -590,3 +590,11 @@ fenced doctor --context CTX --workspace DIR --writable stories
 
 Next: the [install guide](host/INSTALL.md) for the details of each operation, and the
 [specification](host/SPEC.md) for exact guarantees.
+
+### Find environment names
+
+Run `fenced list` for a read-only table of declared and recorded environments,
+planner state and active sessions. `NEEDS-CREATE` matches the planner's applicable
+changes; unfinished operations and stale sessions appear in NOTES. `?` means
+unknown, including when Docker cannot be inspected. Use `fenced list --json` for
+version 1 structured output, or `fenced plan --env NAME` for details.

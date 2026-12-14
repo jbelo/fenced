@@ -141,7 +141,7 @@ def manifest_digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def load(directory, filename, manifest, writable):
+def load(directory, filename, manifest, writable, *, allow_missing_manifest=False):
     """Return validated model record, runtime marker and create/delete/purge journal."""
     directory = Path(directory)
     check_path(directory, writable, directory=True)
@@ -240,5 +240,6 @@ def load(directory, filename, manifest, writable):
     check_path(directory, roots, directory=True)
     for path in paths:
         check_path(path, roots)
-    model.protected(filename, roots)
+    if not allow_missing_manifest or filename.exists():
+        model.protected(filename, roots)
     return {'record': record, 'runtime': runtime, 'operation': operation}, roots
