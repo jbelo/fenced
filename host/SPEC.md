@@ -2168,6 +2168,10 @@ components” branch: applicable changes, existing non-retained environment, no
 conflicts/new-environment requirement/stop-first impact. It does not describe an
 unfinished operation; those appear as `unfinished_create`, `unfinished_delete`
 or `unfinished_purge` diagnostics. Orphans have null `needs_create`.
+`stop_required` identifies edits needing a stop before create; identity-breaking
+edits instead report `requires_new_environment`, matching plan summary precedence.
+Neither changes the NEEDS-CREATE predicate. Missing manifests report `orphan_record`
+only when record.json exists; empty leftover state directories report `orphan_state`.
 Legacy sessions without launch evidence count as unknown, not current.
 
 Invalid entries, lock contention and incomplete/unavailable Docker inspection are

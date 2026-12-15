@@ -44,7 +44,10 @@ def listing():
         def note(code, message):
             row['diagnostics'].append(dict(code=code, message=message))
         if not row['manifest_present']:
-            note('orphan_record', 'No manifest; observing the recorded snapshot only.')
+            if row['record_present']:
+                note('orphan_record', 'No manifest; observing the recorded snapshot only.')
+            else:
+                note('orphan_state', 'State directory without manifest or record.')
         elif not row['record_present']:
             note('manifest_only', 'No ownership record.')
         error_code = 'invalid_input'
@@ -68,6 +71,10 @@ def listing():
             plan = result['plan']
             if plan:
                 row['state'] = plan['state']
+                if plan['requires_new_environment']:
+                    note('requires_new_environment', 'Identity-breaking manifest edits; create a new environment.')
+                elif plan['environment_id'] and any(c['stop_required'] for c in plan.get('impact', [])):
+                    note('stop_required', 'Manifest changes need the environment stopped and sessions exited before create.')
             row['active_sessions'] = sum(s['active'] for s in result['sessions'])
             row['needs_create'] = live.needs_create(result) if row['manifest_present'] else None
             counts = dict(stale=0, breaking=0, unknown=0)

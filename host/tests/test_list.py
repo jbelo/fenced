@@ -120,3 +120,41 @@ class ListTests(unittest.TestCase):
             result = self.run_list()
         self.assertEqual(result['environments'][0]['session_impact']['stale'], 1)
         self.assertIn('sessions_stale', listing.table(result))
+
+    def test_stop_required_edits_are_not_silent(self):
+        path = self.declare(); self.owned()
+        self.manifest['egress'] = dict(mode='proxy', image='squid:test', allow=['example.com'], tcp=[])
+        path.write_text(json.dumps(self.manifest))
+        result = self.run_list()
+        row = result['environments'][0]
+        plan, _ = live.plan(path, docker=self.docker)
+        self.assertIn('stop the environment and exit active sessions', live.summary(plan))
+        self.assertFalse(row['needs_create'])
+        self.assertIn(dict(code='stop_required', message='Manifest changes need the environment stopped and sessions exited before create.'), row['diagnostics'])
+        self.assertIn('stop_required', listing.table(result))
+
+    def test_identity_edits_require_new_environment(self):
+        path = self.declare(); self.owned()
+        workspace = self.root / 'other-workspace'
+        (workspace / 'stories').mkdir(parents=True)
+        self.manifest['workspace']['root'] = str(workspace)
+        path.write_text(json.dumps(self.manifest))
+        result = self.run_list()
+        row = result['environments'][0]
+        plan, _ = live.plan(path, docker=self.docker)
+        self.assertIn('create a new environment; identity-breaking', live.summary(plan))
+        self.assertFalse(row['needs_create'])
+        self.assertIn(dict(code='requires_new_environment', message='Identity-breaking manifest edits; create a new environment.'), row['diagnostics'])
+        self.assertNotIn('stop_required', [d['code'] for d in row['diagnostics']])
+        self.assertIn('requires_new_environment', listing.table(result))
+
+    def test_empty_state_directory_is_not_an_orphan_record(self):
+        self.directory.mkdir(parents=True, mode=0o700)
+        before = self.snapshot()
+        result = self.run_list()
+        row = result['environments'][0]
+        self.assertFalse(row['manifest_present']); self.assertFalse(row['record_present'])
+        self.assertIn(dict(code='orphan_state', message='State directory without manifest or record.'), row['diagnostics'])
+        self.assertNotIn('orphan_record', [d['code'] for d in row['diagnostics']])
+        self.assertIn('orphan_state', listing.table(result))
+        self.assertEqual(before, self.snapshot())
