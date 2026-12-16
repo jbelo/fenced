@@ -158,3 +158,29 @@ class SessionPreparationTests(unittest.TestCase):
         with instance.locked():result=instance.session(defer_start=True)
         self.assertNotIn(('container','start',result['id']),self.docker.calls)
         self.assertEqual(instance.session_raw(result['id'])['State']['Status'],'created')
+
+    def test_optional_notice_precedes_attached_start_in_both_interactive_modes(self):
+        from test_managed_services import ServiceDocker
+        self.docker = ServiceDocker()
+        self.manifest['capabilities'] = {'openbao': {'mode': 'managed', 'start': 'on-demand'}}
+        self.path.write_text(json.dumps(self.manifest))
+        self.execute('create'); self.execute('start')
+        for flags in ([], ['--no-tmux']):
+            with self.subTest(flags=flags):
+                instance = self.instance()
+                attachment = Mock()
+                attachment.wait.return_value = 0
+                output, error = io.StringIO(), io.StringIO()
+                before_start = []
+                def start():
+                    notice = error.getvalue()
+                    self.assertIn('Optional services: openbao: stopped/unhealthy.', notice)
+                    self.assertIn('fenced service', notice)
+                    before_start.append(notice)
+                    return attachment
+                attachment.start.side_effect = start
+                with patch.object(CLI.model, 'select', return_value=self.path), patch.object(CLI.env, 'Environment', return_value=instance), patch.object(CLI, 'Attachment', return_value=attachment), contextlib.redirect_stdout(output), contextlib.redirect_stderr(error):
+                    self.assertEqual(CLI.main(['shell', '--env', 'dev', *flags]), 0)
+                self.assertEqual(output.getvalue(), '')
+                self.assertEqual(error.getvalue(), before_start[0])
+                self.assertEqual(error.getvalue().count('Optional services:'), 1)

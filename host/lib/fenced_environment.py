@@ -994,7 +994,7 @@ class Environment:
                 health = 'ready'
             except (Conflict, observer.InspectionError, m.Error): health = 'stopped/unhealthy'
             optional.append(key + ': ' + health)
-        if optional and not defer_start: print('Optional services: ' + '; '.join(optional) + '. Control them from the host with fenced service.', file=sys.stderr)
+        if optional: print('Optional services: ' + '; '.join(optional) + '. Control them from the host with fenced service.', file=sys.stderr)
         guidance.cleanup(self, self.record['environment_id'])
         guidance.check_targets(self)
         uid = str(uuid.uuid4()); name = m.resource_name(self.name, 'session', uid)
