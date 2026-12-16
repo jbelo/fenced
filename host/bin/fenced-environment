@@ -14,6 +14,7 @@ import fenced_live
 import fenced_model as model
 import fenced_observe
 import fenced_state
+from fenced_attach import Attachment
 
 
 def main(argv=None):
@@ -77,10 +78,12 @@ def main(argv=None):
                 elif args.action == 'delete': result = instance.delete(args.sessions, args.purge)
                 else:
                     script = shlex.join(command) if command else ('exec bash' if args.no_tmux else None)
-                    result = instance.session(args.story, script, args.require_service)
+                    result = instance.session(args.story, script, args.require_service, defer_start=not bool(command))
+                    if not command:
+                        attachment = Attachment(instance, result['id']).start()
             if args.action == 'shell':
                 cid = result['id']
-                # Interactive attachment is outside the operation lock; stop can find the session.
+                # Interactive waiting is outside the operation lock; stop can find the session.
                 if command:
                     # No attachment race on closed/non-interactive stdin: follow logs
                     # and wait for the explicit command to finish, then propagate exit.
@@ -91,18 +94,7 @@ def main(argv=None):
                         code = 0  # Explicit stop removed the session; no exit status remains.
                     instance.remove_session(cid)
                     return code
-                raw = instance.session_raw(cid)
-                if raw is None: return 0
-                if raw['State']['Running']:
-                    attached = subprocess.run(['docker', '--context', instance.docker.context, 'attach', cid], check=False)
-                else:
-                    subprocess.run(['docker', '--context', instance.docker.context, 'logs', cid], check=False)
-                raw = instance.session_raw(cid)
-                if raw is None: return 0
-                if not raw['State']['Running']:
-                    instance.remove_session(cid)
-                    return raw['State']['ExitCode']
-                return 0
+                return attachment.wait()
         print(json.dumps(result, indent=2)); return 0
     except fenced_state.Busy as exc:
         print(str(exc), file=sys.stderr); return 4
@@ -110,6 +102,8 @@ def main(argv=None):
         print(str(exc), file=sys.stderr); return 3
     except (fenced_observe.InspectionError, fenced_state.Changed) as exc:
         print(str(exc), file=sys.stderr); return 1
+    except subprocess.TimeoutExpired:
+        print('Docker startup or cleanup timed out; inspect the session before retrying.', file=sys.stderr); return 1
     except (model.Error, OSError, ValueError, TypeError, KeyError) as exc:
         print(str(exc) if isinstance(exc, model.Error) else 'invalid/inaccessible manifest or runtime input', file=sys.stderr); return 2
 

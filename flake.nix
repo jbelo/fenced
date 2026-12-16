@@ -82,6 +82,7 @@
                 install -m 0644 ${./host/lib/fenced_state.py} "$out/lib/fenced_state.py"
                 install -m 0644 ${./host/lib/fenced_observe.py} "$out/lib/fenced_observe.py"
                 install -m 0644 ${./host/lib/fenced_live.py} "$out/lib/fenced_live.py"
+                install -m 0644 ${./host/lib/fenced_attach.py} "$out/lib/fenced_attach.py"
                 install -m 0644 ${./host/lib/fenced_list.py} "$out/lib/fenced_list.py"
                 install -m 0644 ${./host/lib/fenced_pools.py} "$out/lib/fenced_pools.py"
                 install -m 0644 ${./host/lib/fenced_managed_services.py} "$out/lib/fenced_managed_services.py"

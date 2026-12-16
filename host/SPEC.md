@@ -2180,3 +2180,27 @@ parser excerpts or draft/config contents appear in diagnostics. Exit 0 means the
 disk inventory was enumerated (even with bad rows or Docker unavailable); exit 1
 means enumeration failed; exit 2 means invalid CLI arguments. This is not a
 lifecycle permission or health check.
+
+### Interactive attachment startup
+
+Default `fenced shell` and `--no-tmux` create the session under the environment
+operation lock, then spawn `docker start --attach --interactive ID` inheriting the
+terminal. Startup is confirmed by inspecting that exact container (running or
+already exited); the lock is held for at most a 30-second startup observation
+budget, plus bounded failure cleanup. The interactive child is waited for after
+the lock is released, so stop can proceed. Post-exit removal briefly reacquires
+the same lock, waiting outside it (up to 30 seconds) when a concurrent stop owns
+cleanup; confirmed absence succeeds without a competing remove. Fenced emits no startup status messages
+into that terminal. Failure/timeout reaps the child and removes only its exact
+container ID; cleanup failure is reported rather than treated as absence.
+
+Docker connects the terminal before starting the inner tmux client, allowing its
+initial terminal setup/query exchange to reach the caller. `new-session -A`, the
+post-tmux shell, TERM/COLORTERM and extended-key settings are unchanged. `-- CMD`
+continues to start immediately, follow logs without stdin, and return its exit code.
+
+Docker Ctrl-P Ctrl-Q may leave the session running. Raw `docker attach` reattachment
+is unsupported for terminal reinitialization: if paste/features are wrong after
+reattaching, use the inner tmux prefix then `d`, and run `tmux attach` in the resulting
+container shell. This replaces the client while keeping pane programs running.
+Fenced provides no new attach command and does not automatically replace clients.

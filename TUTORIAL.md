@@ -598,3 +598,12 @@ planner state and active sessions. `NEEDS-CREATE` matches the planner's applicab
 changes; unfinished operations and stale sessions appear in NOTES. `?` means
 unknown, including when Docker cannot be inspected. Use `fenced list --json` for
 version 1 structured output, or `fenced plan --env NAME` for details.
+
+Interactive `fenced shell` (including `--no-tmux`) attaches the terminal as the
+session starts. This lets the inner tmux negotiate terminal features correctly.
+`fenced shell -- COMMAND` is log-following mode, not interactive input.
+
+If you detach Docker with Ctrl-P Ctrl-Q, raw `docker attach` reattachment is not
+supported for terminal reinitialization. After such a reattach, recover incorrect
+paste/features with the **inner tmux prefix, then d**, followed by `tmux attach`
+in the container shell. Existing tmux pane programs keep running.

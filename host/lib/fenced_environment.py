@@ -940,7 +940,7 @@ class Environment:
                         alias != raw['Name'].lstrip('/'), 'session network alias collision')
         return alias
 
-    def session(self, story=None, command=None, required_services=()):
+    def session(self, story=None, command=None, required_services=(), *, defer_start=False):
         require(self.record is not None, 'environment absent; run create first')
         root = Path(self.manifest['workspace']['root'])
         writes = [root / w for w in self.manifest['workspace']['writable']]
@@ -994,7 +994,7 @@ class Environment:
                 health = 'ready'
             except (Conflict, observer.InspectionError, m.Error): health = 'stopped/unhealthy'
             optional.append(key + ': ' + health)
-        if optional: print('Optional services: ' + '; '.join(optional) + '. Control them from the host with fenced service.', file=sys.stderr)
+        if optional and not defer_start: print('Optional services: ' + '; '.join(optional) + '. Control them from the host with fenced service.', file=sys.stderr)
         guidance.cleanup(self, self.record['environment_id'])
         guidance.check_targets(self)
         uid = str(uuid.uuid4()); name = m.resource_name(self.name, 'session', uid)
@@ -1059,5 +1059,6 @@ if ! getent passwd "$(id -u)" >/dev/null && [ -r /usr/local/lib/libnss_wrapper.s
 fi;
 '''
         cid = self.docker.call(*args, '--entrypoint', '/bin/bash', self.images['agent'], '-lc', identity + ''.join(getattr(self.adapters[key], 'session_setup', lambda: '')() for key in self.manifest['capabilities']) + script)
-        self.docker.call('container', 'start', cid)
+        if not defer_start:
+            self.docker.call('container', 'start', cid)
         return {'name': name, 'id': cid, 'session_id': uid}
