@@ -1,4 +1,4 @@
-ARG GO_IMAGE=golang:1.27.4-bookworm
+ARG GO_IMAGE=golang:1.27.5-bookworm
 FROM ${GO_IMAGE} AS git-builder
 
 ARG DEBIAN_SNAPSHOT

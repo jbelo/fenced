@@ -159,6 +159,11 @@ before extraction. Their checksums were captured from the versioned upstream
 HTTPS archives; no upstream release-signature verification is claimed. Overriding
 a source version requires supplying its corresponding checksum.
 
+The agent Go base is `golang:1.27.5-bookworm`. Both platform entries in
+`host/image-inputs.json` pin its multi-platform registry index digest; the build
+selects the native platform. The compiler-only upgrade Dockerfile uses the same
+pin. This satisfies KMS's Go 1.27.5 requirement with `GOTOOLCHAIN=local`.
+
 The base agent image also includes `golangci-lint` 2.14.0 (the KMS CI pin) in
 `/usr/local/bin`, so repository hooks can find it inside sessions. The Dockerfile's
 `GOLANGCI_LINT_VERSION` build argument selects the release; its AMD64 and ARM64
