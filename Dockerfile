@@ -144,3 +144,21 @@ RUN set -eu; \
     chmod 0755 /usr/local/bin/tuicr; \
     rm /tmp/tuicr.tar.gz; \
     tuicr --version
+
+# golangci-lint: match the KMS CI pin; verify the native release before installing.
+ARG GOLANGCI_LINT_VERSION=2.14.0
+RUN set -eu; \
+    golangci_arch="$(dpkg --print-architecture)"; \
+    case "$golangci_arch" in \
+      amd64) golangci_sha=ab90aeb7b066f92a33415b638a50fe5344bbb75a0d32ad30cc248d88f81032ab ;; \
+      arm64) golangci_sha=ee7ec5f3453d15ddf106fae5a4d6c71737712348a979d1fe9cd52ec7ea299bae ;; \
+      *) echo 'Unsupported golangci-lint architecture' >&2; exit 1 ;; \
+    esac; \
+    golangci_release="golangci-lint-${GOLANGCI_LINT_VERSION}-linux-${golangci_arch}"; \
+    curl -fL --retry 3 "https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_LINT_VERSION}/${golangci_release}.tar.gz" -o /tmp/golangci-lint.tar.gz; \
+    echo "${golangci_sha}  /tmp/golangci-lint.tar.gz" | sha256sum -c -; \
+    mkdir /tmp/golangci-lint; \
+    tar -xzf /tmp/golangci-lint.tar.gz -C /tmp/golangci-lint --strip-components=1; \
+    install -m 0755 /tmp/golangci-lint/golangci-lint /usr/local/bin/golangci-lint; \
+    rm -rf /tmp/golangci-lint /tmp/golangci-lint.tar.gz; \
+    golangci-lint version

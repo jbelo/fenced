@@ -159,6 +159,16 @@ before extraction. Their checksums were captured from the versioned upstream
 HTTPS archives; no upstream release-signature verification is claimed. Overriding
 a source version requires supplying its corresponding checksum.
 
+The base agent image also includes `golangci-lint` 2.14.0 (the KMS CI pin) in
+`/usr/local/bin`, so repository hooks can find it inside sessions. The Dockerfile's
+`GOLANGCI_LINT_VERSION` build argument selects the release; its AMD64 and ARM64
+SHA-256 values are pinned alongside it, following the tuicr download pattern.
+A version bump must update both checksums from the corresponding release before
+building; overriding the version alone fails checksum verification. The build
+receipt's agent tool inventory includes `golangci-lint version`. Linting cgo code
+still requires that project's headers/libraries in the selected image; adding the
+linter does not supply FoundationDB clients or other extra-owned dependencies.
+
 The input file has separate ARM64 and AMD64 entries, including native Node archive
 checksums. Missing native entries fail instead of selecting another architecture. This path uses dated Debian snapshots with package signature verification, an
 official Node archive with SHA-256 verification, and npm ci with integrity-locked
