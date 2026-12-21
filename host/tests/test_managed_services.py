@@ -13,6 +13,7 @@ import fenced_observe as o
 
 class ServiceDocker(fixtures.FakeDocker):
     unhealthy = False
+    segment_step = '33554432'
     def run(self, *args):
         if args[:2] == ('image','inspect'): return [{'Config': {}}]
         return super().run(*args)
@@ -20,6 +21,9 @@ class ServiceDocker(fixtures.FakeDocker):
         if action == 'exec':
             if 'stat' in args: return {'/var/lib/cassandra':'999:999','/var/lib/redpanda/data':'101:101','/fenced-xks-data':'0:0'}[args[-1]]
             if self.unhealthy: raise o.InspectionError('unhealthy')
+            if 'segment_fallocation_step' in args:
+                if 'set' in args: self.segment_step = args[args.index('segment_fallocation_step')+1]
+                return self.segment_step
             return 'ready'
         result = super().call(kind, action, *args, **kw)
         if kind == 'container' and action == 'create':
