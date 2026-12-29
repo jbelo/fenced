@@ -217,9 +217,12 @@ Verify the resulting image's Go version and existing extra tools before selectin
 Fenced prepares the parent folders of home guidance/extra mounts as the session
 uid/gid before creating a session, so Docker does not create root-owned agent
 configuration folders. Existing folder modes and contents are preserved. Root-owned
-layout folders are repaired only with no running environment sessions; otherwise
+real folder entries are repaired only with no running environment sessions; otherwise
 exit those sessions and retry. Foreign non-root ownership refuses with a specific
-host repair command. No credential file is read or rewritten by reconciliation.
+host repair command. Folder mountpoints hidden by projections are type-checked
+and created if missing;
+their underlying ownership/mode never triggers repair or blocks a new session.
+No credential file is read or rewritten by reconciliation.
 
 `fenced check --env E --home-layout` (or `--json`) lists the computed folders,
 mountpoints, numeric owners, new-folder modes and origins; it is not a live ownership

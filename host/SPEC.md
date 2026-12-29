@@ -2241,11 +2241,15 @@ The normal path replaces the old guidance target check with one networkless help
 as the session user, all capabilities dropped, mounting only the verified home
 volume. It checks metadata and creates missing folders before session creation.
 Existing modes and file contents stay unchanged; symlinks, wrong types and
-unwritable existing directories refuse with paths. The helper uses descriptor-
-relative no-follow directory traversal rather than following home symlinks.
+unwritable existing real folders refuse with paths. Folder mountpoints are different:
+only verify that an existing target is a real directory, not a symlink, and create
+it if missing. Its underlying owner/mode is irrelevant beneath the projection;
+never require ownership, repair it or block session launch because of its owner.
+For mountpoints, the reported owner/mode describe creation only. The helper uses
+descriptor-relative no-follow directory traversal rather than following home symlinks.
 
-Root-owned layout directories are repaired automatically only after a fresh complete
-inventory proves no environment session is running (paused/restarting also block).
+Root-owned real folder entries (not folder mountpoints) are repaired automatically
+only after a fresh complete inventory proves no environment session is running (paused/restarting also block).
 Fenced never stops those sessions: the error lists paths and tells the operator to
 exit sessions and retry. A separate root helper adds CHOWN only; DAC_READ_SEARCH
 is added when private ancestors require metadata traversal, or after a traversal

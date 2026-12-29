@@ -1,5 +1,6 @@
 import json
 import os
+import stat
 from pathlib import Path
 import runpy
 import tempfile
@@ -80,6 +81,29 @@ class LayoutTests(unittest.TestCase):
             return real(path,*args,**kw)
         with patch.object(helper.os,'stat',side_effect=swap):result=helper.reconcile(str(self.root),value)
         self.assertTrue(result['errors']);self.assertFalse((self.root/'old/b').exists())
+    def test_mountpoint_owner_and_mode_never_require_repair(self):
+        (self.root/'agent').mkdir();(self.root/'agent/skills').mkdir()
+        value=self.layout(mounts=[('agent/skills','folder','guidance')])
+        real=helper.os.stat
+        for uid,gid in ((0,0),(2000,3000)):
+            def metadata(path,*args,**kw):
+                result=real(path,*args,**kw)
+                if path=='skills':
+                    fields=list(result);fields[0]=stat.S_IFDIR;fields[4]=uid;fields[5]=gid
+                    return os.stat_result(fields)
+                return result
+            with self.subTest(owner=(uid,gid)),patch.object(helper.os,'stat',side_effect=metadata),patch.object(helper.os,'fchown',side_effect=AssertionError('mountpoint must never be repaired')):
+                for repair in (False,True):
+                    result=helper.reconcile(str(self.root),value,repair=repair)
+                    self.assertEqual(result['errors'],[])
+                    self.assertEqual(result['root_owned'],[])
+                    self.assertEqual(result['repaired'],[])
+                    self.assertEqual(result['created'],[])
+        (self.root/'agent/skills').rmdir()
+        self.assertEqual(helper.reconcile(str(self.root),value)['created'],['agent/skills'])
+        (self.root/'agent/skills').rmdir();(self.root/'agent/skills').symlink_to(self.root/'agent')
+        self.assertIn('symlink',helper.reconcile(str(self.root),value)['errors'][0]['reason'])
+
     def test_foreign_owner_and_mode_refused(self):
         (self.root/'a').mkdir(mode=0o500)
         self.assertIn('mode',helper.reconcile(str(self.root),self.layout([self.entry('a')]))['errors'][0]['reason'])

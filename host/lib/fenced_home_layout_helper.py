@@ -30,6 +30,9 @@ def reconcile(root, layout, repair=False):
             except FileNotFoundError: continue
             if not stat.S_ISDIR(info.st_mode): error(path, 'symlink or wrong type'); continue
             existing[path] = info
+            # Hidden by the projection: only its real-directory type matters.
+            # Do not open it, inspect contents, require ownership or repair it.
+            if entry['kind'] == 'folder-mountpoint': continue
             if info.st_uid == 0 and uid != 0:
                 result['root_owned'].append(path)
                 if not repair: continue
@@ -69,13 +72,14 @@ def reconcile(root, layout, repair=False):
         for entry in layout['entries']:
             path = entry['path']; parent, _, leaf = path.rpartition('/')
             if path in existing:
-                if repair and existing[path].st_uid == 0 and uid != 0:
+                if entry['kind'] == 'folder' and repair and existing[path].st_uid == 0 and uid != 0:
                     os.fchown(descriptors[path], uid, gid); result['repaired'].append(path)
                 continue
             if repair: continue  # Only the unprivileged pass creates missing folders.
             if parent not in descriptors: error(path, 'parent unavailable'); break
             os.mkdir(leaf, int(entry['mode'], 8), dir_fd=descriptors[parent])
-            descriptors[path] = open_dir(leaf, descriptors[parent])
+            if entry['kind'] == 'folder':
+                descriptors[path] = open_dir(leaf, descriptors[parent])
             result['created'].append(path)
         if not repair:
             for path, fd in descriptors.items():
