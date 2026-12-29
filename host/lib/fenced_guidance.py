@@ -291,43 +291,21 @@ def bundle(env, session_id, prepared):
         shutil.rmtree(directory); raise
 
 
+def projections(directory):
+    pairs = [(None if directory is None else directory, '/context/fenced', 'folder')]
+    pairs += [(None if directory is None else directory/'skills','/home/agent/'+p,'folder') for p in SKILL_TARGETS]
+    pairs += [(None if directory is None else directory/'empty','/home/agent/'+p,'folder') for p in EMPTY_TARGETS]
+    pairs += [(None if directory is None else directory/'AGENTS.md','/home/agent/'+p,'file') for p in INSTRUCTION_TARGETS]
+    pairs += [(None if directory is None else directory/'legacy.md','/home/agent/'+p,'file') for p in LEGACY_TARGETS]
+    return pairs
+
+
 def mounts(directory):
-    pairs = [(directory, '/context/fenced')]
-    pairs += [(directory/'skills','/home/agent/'+p) for p in SKILL_TARGETS]
-    pairs += [(directory/'empty','/home/agent/'+p) for p in EMPTY_TARGETS]
-    pairs += [(directory/'AGENTS.md','/home/agent/'+p) for p in INSTRUCTION_TARGETS]
-    pairs += [(directory/'legacy.md','/home/agent/'+p) for p in LEGACY_TARGETS]
     args = []
-    for source,destination in pairs:
+    for source,destination,kind in projections(directory):
         m.require(',' not in str(source), 'guidance mount separator in source')
         args += ['--mount',f'type=bind,src={source},dst={destination},readonly,bind-recursive=disabled']
     return args
-
-
-def check_targets(env):
-    # Only stat target ancestry, never read instructions, credentials or other home bytes.
-    expected = {p:'dir' for p in SKILL_TARGETS+EMPTY_TARGETS}
-    expected.update({p:'file' for p in INSTRUCTION_TARGETS+LEGACY_TARGETS})
-    code = '''import os,stat
-from pathlib import Path
-expected=EXPECTED
-for target,kind in expected.items():
- p=Path('/home/agent')/target
- for part in [*reversed(p.parents),p]:
-  if not os.path.lexists(part): continue
-  s=part.lstat()
-  if stat.S_ISLNK(s.st_mode): raise SystemExit('Unsafe symlink in guidance projection target')
-  if part==p:
-   if not (stat.S_ISDIR(s.st_mode) if kind=='dir' else stat.S_ISREG(s.st_mode)): raise SystemExit('Wrong guidance projection target type')
-  elif not stat.S_ISDIR(s.st_mode): raise SystemExit('Wrong guidance projection ancestor type')
-'''.replace('EXPECTED',repr(expected))
-    import shlex
-    from fenced_environment import Conflict
-    from fenced_observe import InspectionError
-    try:
-        env.ephemeral('python3 -c '+shlex.quote(code), volumes=True, readonly_volumes=True)
-    except (Conflict, InspectionError) as exc:
-        raise type(exc)('guidance projection target check failed; check Docker availability and resolve unsafe symlinks/file types in the agent home before shell') from exc
 
 
 def remove(env, session_id, environment_id):

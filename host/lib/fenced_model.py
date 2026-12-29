@@ -130,7 +130,7 @@ def catalog():
     result = {}
     for path in sorted(paths):
         item = read_data(path)
-        fields(item, ('id', 'modes', 'tools', 'data', 'versioned'), ('retain_internal_network', 'service', 'guidance', 'options', 'recreate_warning', 'reconciliation'))
+        fields(item, ('id', 'modes', 'tools', 'data', 'versioned'), ('retain_internal_network', 'service', 'guidance', 'options', 'recreate_warning', 'reconciliation', 'home_layout'))
         require(type(item.get('retain_internal_network', False)) is bool, 'invalid network retention descriptor')
         if 'recreate_warning' in item: string(item['recreate_warning'])
         if 'reconciliation' in item:
@@ -149,6 +149,9 @@ def catalog():
         require(type(item.get('options', {})) is dict, 'capability options must be a mapping')
         for option, kind in item.get('options', {}).items():
             name(option); require(kind in ('boolean', 'service-init') and option not in ('mode', 'image', 'version', 'start'), 'invalid capability option')
+        if 'home_layout' in item:
+            from fenced_home_layout import validate
+            validate(item['home_layout'])
         if 'service' in item:
             from fenced_managed_services import validate_descriptor
             validate_descriptor(item)

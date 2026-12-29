@@ -65,6 +65,9 @@
                 install -m 0644 ${./host/lib/fenced_reconcile.py} "$out/lib/fenced_reconcile.py"
                 install -m 0644 ${./host/lib/fenced_service_reconcile.py} "$out/lib/fenced_service_reconcile.py"
                 install -m 0644 ${./host/lib/fenced_home_import.py} "$out/lib/fenced_home_import.py"
+                install -m 0644 ${./host/lib/fenced_home_layout.py} "$out/lib/fenced_home_layout.py"
+                install -m 0644 ${./host/lib/fenced_home_layout_helper.py} "$out/lib/fenced_home_layout_helper.py"
+                install -m 0644 ${./host/home-layout.json} "$out/lib/home-layout.json"
                 install -m 0644 ${./host/lib/fenced_guidance.py} "$out/lib/fenced_guidance.py"
                 mkdir -p "$out/lib/guidance-extras"
                 ${lib.concatMapStrings (dir: if builtins.pathExists (dir + "/agent-context.md") then ''

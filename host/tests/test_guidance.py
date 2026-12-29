@@ -179,12 +179,6 @@ class GuidanceTests(fixtures.EnvironmentTests):
         self.assertEqual(json.loads(output.getvalue())['guidance']['skills'],[{'name':'owner-example','source':'context:personal'}])
         self.assertFalse(self.instance().directory.exists())
 
-    def test_projection_target_failure_is_actionable(self):
-        import fenced_environment as e
-        self.execute('create');env=self.instance()
-        with patch.object(env,'ephemeral',side_effect=e.Conflict('probe failed')):
-            with self.assertRaisesRegex(e.Conflict,'projection target'):g.check_targets(env)
-
     def test_cleanup_keeps_live_and_unknown_sessions(self):
         self.execute('create');session=self.execute('session',command='true')
         env=self.instance();bundle=env.directory/'guidance'/session['session_id']

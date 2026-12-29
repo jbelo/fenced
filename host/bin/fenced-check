@@ -15,11 +15,18 @@ import fenced_state as state
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     group=p.add_mutually_exclusive_group(); group.add_argument('--env'); group.add_argument('--manifest')
+    p.add_argument('--home-layout', action='store_true', help='show computed home structure only; does not inspect or repair the home')
     p.add_argument('--go',action='store_true');p.add_argument('--url');p.add_argument('--json',action='store_true')
     args=p.parse_args()
     try:
+        model.require(not args.home_layout or not (args.go or args.url), '--home-layout cannot be combined with --go/--url')
         instance=env.Environment(model.select(args.env,args.manifest))
-        with instance.locked(): result=check.run(instance,go=args.go,target=args.url)
+        with instance.locked():
+            if args.home_layout:
+                import fenced_home_layout
+                result=fenced_home_layout.report(instance)
+                print(json.dumps(result,indent=2) if args.json else fenced_home_layout.human(result)); return 0
+            result=check.run(instance,go=args.go,target=args.url)
         print(json.dumps(result,indent=2) if args.json else check.human(result));return check.exit_code(result)
     except state.Busy as exc: print(str(exc),file=sys.stderr);return 4
     except env.Conflict as exc: print(str(exc),file=sys.stderr);return 3

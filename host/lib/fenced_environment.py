@@ -996,10 +996,12 @@ class Environment:
             optional.append(key + ': ' + health)
         if optional: print('Optional services: ' + '; '.join(optional) + '. Control them from the host with fenced service.', file=sys.stderr)
         guidance.cleanup(self, self.record['environment_id'])
-        guidance.check_targets(self)
         uid = str(uuid.uuid4()); name = m.resource_name(self.name, 'session', uid)
         session_host = self.session_host(uid)
         directory = guidance.bundle(self, uid, prepared)
+        import fenced_home_layout as home_layout
+        extra_mounts = home_layout.extra_mounts(self)
+        home_layout.prepare(self, home_layout.layout(self, extra_mounts))
         session_path, profile = self.session_path(directory)
         from fenced_launch import write as launch_snapshot
         launch_digest = launch_snapshot(self, directory, uid, required_services, prepared, writes)
@@ -1041,8 +1043,8 @@ class Environment:
                 ):
                     continue
                 args += ['--env', variable]
-        for key in self.manifest['capabilities']:
-            args += getattr(self.adapters[key], 'session_mounts', lambda: [])()
+        for key, mount_args in extra_mounts:
+            args += mount_args
         args += guidance.mounts(directory)
         script = command or 'if command -v tmux >/dev/null; then tmux new-session -A -s agent; fi; exec bash'
         identity = r'''

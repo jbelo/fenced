@@ -2206,3 +2206,60 @@ is unsupported for terminal reinitialization: if paste/features are wrong after
 reattaching, use the inner tmux prefix then `d`, and run `tmux attach` in the resulting
 container shell. This replaces the client while keeping pane programs running.
 Fenced provides no new attach command and does not automatically replace clients.
+
+## Declared agent home layout
+
+Before creating each session container, Fenced reconciles home-relative folders
+and directory mountpoints from the actual core guidance and extra `session_mounts`
+projections, plus packaged declarations. File mounts contribute parent folders and
+file-target type checks; their contents are never opened. Outside-home mounts do
+not contribute entries. The home volume root remains owned by existing volume
+initialization, not this reconciler. Projected source contents/ownership are not
+changed.
+
+Core declarations live in `host/home-layout.json` (`version: 1`, `entries: []`).
+Extras may add an optional top-level `home_layout` array to their
+`model-capability.json`, selected through capabilities or `guidance.extras`:
+
+```json
+{"path":".local/bin","kind":"folder","owner":"session","mode":"0700"}
+```
+
+Entries contain only those four fields. Paths are canonical home-relative paths
+(no traversal, symlinks, control characters or empty components); at most 16
+components, 1024 characters, 256 total layout/file-target entries, and 64 KiB
+serialized layout. Kind is
+`folder` or `folder-mountpoint`; the latter must match a directory mount. Owner is
+always `session`, resolved to the session's actual uid/gid. Mode is four octal
+permission digits without special bits and with owner rwx; it applies only on
+creation. Ancestors default to 0700. Explicit modes override synthesized defaults;
+conflicting declarations, duplicate destinations, file/folder collisions and
+entries beneath a projected directory refuse before home mutation. No scripts or
+file contents can be declared.
+
+The normal path replaces the old guidance target check with one networkless helper
+as the session user, all capabilities dropped, mounting only the verified home
+volume. It checks metadata and creates missing folders before session creation.
+Existing modes and file contents stay unchanged; symlinks, wrong types and
+unwritable existing directories refuse with paths. The helper uses descriptor-
+relative no-follow directory traversal rather than following home symlinks.
+
+Root-owned layout directories are repaired automatically only after a fresh complete
+inventory proves no environment session is running (paused/restarting also block).
+Fenced never stops those sessions: the error lists paths and tells the operator to
+exit sessions and retry. A separate root helper adds CHOWN only; DAC_READ_SEARCH
+is added when private ancestors require metadata traversal, or after a traversal
+failure proves it necessary. It changes directory ownership only, never recursive
+ownership or modes, then the unprivileged helper rechecks. Other non-root owners
+or a mismatched non-root group refuse with an exact, narrowly scoped host repair
+command. No SETUID/SETGID is granted. Session container capabilities and read-only
+guidance projections are unchanged. The environment lock serializes Fenced
+launches, not arbitrary concurrent changes by running agents.
+
+`fenced check --env E --home-layout [--json]` shows the computed layout only:
+path, kind, numeric owner, new-directory mode and origins. It does not inspect or
+repair home contents, run a helper, or persist a receipt; it cannot be combined
+with `--go`/`--url`. JSON has `version: 1`, `environment`, `computed_only: true`
+and `entries`. Successful reporting exits 0; existing check error codes apply.
+Session start prints one line with created/repaired counts before attached startup,
+and reports specific paths on refusal. No reconciliation state file is written.

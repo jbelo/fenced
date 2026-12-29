@@ -90,3 +90,8 @@ only breaking consumers. Packaged `model-capability.json` reconciliation declara
 are conservative: undeclared compatibility is breaking, undeclared online support
 is stopped-only. Read the extra's host README for retained data/version restrictions.
 Agent connection guides and generated session snapshots remain launch-time views.
+
+Extra descriptors may declare home folders with `home_layout` (path, kind, owner
+`session`, mode for new directories). This is structural metadata only, not a
+script or content installer. Home destinations in `session_mounts` automatically
+contribute mountpoints/parents. See [the host layout contract](../host/SPEC.md#declared-agent-home-layout).

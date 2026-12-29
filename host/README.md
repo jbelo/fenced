@@ -211,3 +211,18 @@ other agent tools. Normal fresh builds use the updated `host/image-inputs.json`.
 When using a raw local image ID as `AGENT_IMAGE`, use `DOCKER_BUILDKIT=0` for this
 compiler-only Dockerfile: BuildKit may interpret `sha256:...` as a registry tag.
 Verify the resulting image's Go version and existing extra tools before selecting it.
+
+### Agent home structure
+
+Fenced prepares the parent folders of home guidance/extra mounts as the session
+uid/gid before creating a session, so Docker does not create root-owned agent
+configuration folders. Existing folder modes and contents are preserved. Root-owned
+layout folders are repaired only with no running environment sessions; otherwise
+exit those sessions and retry. Foreign non-root ownership refuses with a specific
+host repair command. No credential file is read or rewritten by reconciliation.
+
+`fenced check --env E --home-layout` (or `--json`) lists the computed folders,
+mountpoints, numeric owners, new-folder modes and origins; it is not a live ownership
+check and makes no repairs. A pre-attach session notice reports created/repaired
+counts. Extras declare structural needs through `home_layout`; see SPEC.md's
+“Declared agent home layout”. No reconciliation receipt or home-init script exists.

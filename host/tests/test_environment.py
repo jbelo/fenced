@@ -76,6 +76,9 @@ class FakeDocker:
         raw = next(raw for (k,n),raw in self.objects.items() if k==kind and (n==args[-1] or raw.get('Id')==args[-1]))
         if action == 'wait': return str(raw['State']['ExitCode'])
         if action == 'start':
+            if any('FENCED_HOME_LAYOUT_HELPER' in arg for arg in raw['Config']['Cmd']):
+                raw['State'].update(Status='exited',Running=False)
+                return json.dumps(dict(created=[],repaired=[],root_owned=[],errors=[],repair_search=False))
             raw['State'].update(Status='exited' if '--attach' in args else 'running', Running='--attach' not in args)
         elif action == 'unpause': raw['State'].update(Status='running',Running=True)
         elif action in ('stop','kill'): raw['State'].update(Status='exited',Running=False)
