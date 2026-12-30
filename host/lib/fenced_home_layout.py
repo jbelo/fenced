@@ -83,7 +83,7 @@ def compute(manifest, mounts, *, declarations=None, uid=None, gid=None):
     selected = set(manifest['capabilities']) | set(manifest.get('guidance', {}).get('extras', []))
     if declarations is None:
         catalog = m.catalog()
-        declarations = [('core', core_entries())] + [('extra:'+key, catalog[key].get('home_layout', [])) for key in sorted(selected)]
+        declarations = [('core', core_entries())] + [('extra:'+key, catalog[key].get('home_layout', [])) for key in sorted(selected) if key in catalog]
     entries, files, destinations, explicit = {}, set(), {}, {}
     def add(path, kind, mode, origin):
         relative(path)

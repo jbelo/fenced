@@ -25,6 +25,19 @@ class LayoutTests(unittest.TestCase):
         self.root=Path(self.temp.name);os.chown(self.root,os.getuid(),os.getgid());self.manifest={'capabilities':{}}
     def entry(self,path,**kw): return dict(path=path,kind='folder',owner='session',mode='0700',**kw)
     def layout(self,entries=(),mounts=(),**kw): return h.compute(self.manifest,mounts,declarations=[('fixture',list(entries))],**kw)
+    def test_packaged_guidance_only_extras_do_not_declare_layout(self):
+        catalog=m.catalog()
+        guidance=g.catalog()
+        guidance_only=sorted(set(guidance)-set(catalog))
+        self.assertIn('kms',guidance_only)  # Real packaged regression, not a mock catalog.
+        baseline=h.compute(self.manifest,[])
+        for key in guidance_only:
+            with self.subTest(extra=key):
+                manifest={'capabilities':{},'guidance':{'extras':[key]}}
+                self.assertEqual(h.compute(manifest,[]),baseline)
+        manifest={'capabilities':{},'guidance':{'extras':sorted(guidance)}}
+        h.compute(manifest,[])  # Also cover capability-backed and guidance-only extras together.
+
     def test_guidance_and_fixture_mounts_and_declarations(self):
         fixture=json.loads((Path(__file__).parent/'fixtures/home-layout/model-capability.json').read_text())
         source=self.root/'source';source.mkdir()
@@ -174,3 +187,18 @@ class SessionLayoutTests(unittest.TestCase):
         with patch.object(sys,'argv',['fenced-check','--manifest',str(self.path),'--home-layout','--go']),contextlib.redirect_stderr(io.StringIO()) as output:
             self.assertEqual(cli['main'](),2)
         self.assertIn('cannot be combined',output.getvalue())
+
+    def test_guidance_only_extra_report_and_session_prepare(self):
+        self.manifest['guidance']={'extras':['kms']}
+        self.path.write_text(json.dumps(self.manifest))
+        self.execute('create');instance=self.instance()
+        with instance.locked():
+            value=h.report(instance)
+        self.assertTrue(value['computed_only'])
+        self.assertIn('.claude',[entry['path'] for entry in value['entries']])
+        with patch.object(h,'prepare',wraps=h.prepare) as prepare:
+            session=self.execute('session',command='true')
+        prepare.assert_called_once()
+        self.assertTrue(self.docker.objects['container',session['name']]['State']['Running'])
+        bundle=instance.directory/'guidance'/session['session_id']
+        self.assertTrue((bundle/'skills/kms-run/SKILL.md').is_file())
