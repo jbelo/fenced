@@ -4,6 +4,11 @@ import argparse
 import json
 import os
 import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "host/lib"))
+from fenced_container_logs import ARGS as CONTAINER_LOG_ARGS
 
 
 def run(*args, capture=False):
@@ -58,7 +63,7 @@ chmod 0644 /private/ca.crt /private/server.crt
             f'type=volume,src={volume},dst=/private', helper, 'sh', '-ec', setup,
             'setup', name, uid, gid)
         start = 'export BAO_DEV_ROOT_TOKEN_ID="$(cat /private/root-token)"; exec bao server -dev -config=/private/server.hcl > /tmp/server.log 2>&1'
-        run('run', '-d', '--name', name, '--label', label+'=tls', '--network', network, '--user', uid+':'+gid,
+        run('run', '-d', *CONTAINER_LOG_ARGS, '--name', name, '--label', label+'=tls', '--network', network, '--user', uid+':'+gid,
             '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges',
             '--tmpfs', '/tmp:rw,mode=1777', '-e', 'HOME=/tmp', '--mount',
             f'type=volume,src={volume},dst=/private,readonly', '--entrypoint', 'sh', image, '-ec', start,

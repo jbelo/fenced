@@ -74,3 +74,27 @@ XKS is a test TLS/SoftHSM fixture, without SSH in manifest environments.
 - [Lifecycle and plugin contract](host/SPEC.md)
 - [Extras](extras/README.md)
 - [Agent connection overview](extras/AGENT.md)
+
+## Container log retention
+
+New Fenced session, egress proxy and managed service containers use Docker's
+`json-file` driver with `max-size=10m` and `max-file=3` (about 30 MB per
+container, allowing for record boundaries). Old output rotates away; logs are
+not an unlimited session transcript. `docker logs` and `fenced shell -- CMD`
+output remain available. The retained `bin/run-shell` launcher and OpenBao TLS
+service use the same cap. Short-lived helpers and probes are unchanged; the
+credential-volume probe continues to disable logging.
+
+Existing containers keep their current log settings until **recreated**; restart
+alone does not change them. Log settings do not cause plan/reconcile drift or
+automatic recreation. This does not change host Docker daemon configuration.
+
+Emergency recovery is an **operator-only** action, never performed by Fenced:
+identify the exact affected container, verify its driver with
+`docker inspect --format '{{.HostConfig.LogConfig.Type}}' CONTAINER`, and obtain
+its log path with `docker inspect --format '{{.LogPath}}' CONTAINER`. Only for a
+confirmed oversized `json-file` log, the operator may run
+`sudo truncate -s 0 <exact-json-log-path>` on the Docker host (inside the Colima
+VM on macOS). This discards that log's contents. Docker owns these files and
+warns that external modification can interfere with logging; normal retention
+uses Docker rotation. Never truncate a guessed path or a directory glob.

@@ -14,6 +14,7 @@ import tempfile
 import time
 import uuid
 
+from fenced_container_logs import ARGS as CONTAINER_LOG_ARGS
 import fenced_model as m
 import fenced_state as state
 import fenced_observe as observer
@@ -570,7 +571,7 @@ class Environment:
         elif kind == 'volume': self.docker.call('volume', 'create', *labels, name)
         elif role in self.adapters: self.adapters[role].make_resource(resource, labels)
         else:
-            self.docker.call('container', 'create', '--name', name, *labels,
+            self.docker.call('container', 'create', '--name', name, *labels, *CONTAINER_LOG_ARGS,
                              '--network', self.resource('upstream')['name'], '--security-opt', 'no-new-privileges',
                              '--read-only', '--user', 'proxy', '--cap-drop', 'ALL',
                              '--tmpfs', '/var/log/squid:rw,mode=1777', '--tmpfs', '/var/spool/squid:rw,mode=1777',
@@ -1005,7 +1006,7 @@ class Environment:
         session_path, profile = self.session_path(directory)
         from fenced_launch import write as launch_snapshot
         launch_digest = launch_snapshot(self, directory, uid, required_services, prepared, writes)
-        args = ['container', 'create', '--name', name, *self.labels('session', session=uid),
+        args = ['container', 'create', '--name', name, *self.labels('session', session=uid), *CONTAINER_LOG_ARGS,
                 '--label', observer.PREFIX + 'launch-digest=' + launch_digest, '--interactive', '--tty', '--user', f'{os.getuid()}:{os.getgid()}', '--read-only', '--cap-drop', 'ALL',
                 '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:rw,mode=1777', '--tmpfs', '/run:rw',
                 '--network', self.resource('internal')['name'], '--mount', f'type=bind,src={root},dst=/workspace,readonly',

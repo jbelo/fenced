@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
+from fenced_container_logs import ARGS as CONTAINER_LOG_ARGS
 import fenced_model as m
 import fenced_state as state
 from fenced_environment import atomic, private_directory, require
@@ -119,7 +120,7 @@ class Adapter(Managed):
     def make_resource(self, resource, labels):
         if not self.tls: return super().make_resource(resource, labels)
         self.prepare_create()
-        args = ['container', 'create', '--name', resource['name'], *labels,
+        args = ['container', 'create', '--name', resource['name'], *labels, *CONTAINER_LOG_ARGS,
                 '--network', self.env.resource('internal')['name'], '--network-alias', 'openbao',
                 '--read-only', '--user', self.d['user'], '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
                 '--mount', f'type=bind,src={self.server},dst={SERVER},readonly']

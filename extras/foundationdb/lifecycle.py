@@ -6,6 +6,7 @@ import shlex
 import time
 import uuid
 
+from fenced_container_logs import ARGS as CONTAINER_LOG_ARGS
 import fenced_model as m
 import fenced_state as state
 from fenced_environment import atomic, require
@@ -128,7 +129,7 @@ exec fdbserver -p {v['address'] if v['version']==1 else 'auto'}:4500 -l 0.0.0.0:
 
     def make_resource(self, resource, labels):
         value=self.reserve()
-        self.env.docker.call('container', 'create', '--name', resource['name'], *labels,
+        self.env.docker.call('container', 'create', '--name', resource['name'], *labels, *CONTAINER_LOG_ARGS,
             '--network', self.env.resource('internal')['name'], *(['--ip',value['address']] if value['version']==1 else []), '--network-alias', 'foundationdb',
             '--read-only', '--user', '0', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
             '--tmpfs', '/tmp:rw,mode=1777', '--mount', f'type=volume,src={self.env.resource(KEY + "-data")["name"]},dst={DATA},volume-nocopy',

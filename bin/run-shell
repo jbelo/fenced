@@ -303,7 +303,9 @@ identity_command='if ! getent passwd "$(id -u)" >/dev/null && [ -r /usr/local/li
 fi; '
 shell_command="$identity_command$shell_command"
 
-exec docker run "${docker_args[@]}" "${extra_docker_args[@]}" \
+# Keep this Bash mirror in sync with host/lib/fenced_container_logs.py (tested).
+container_log_args=(--log-driver json-file --log-opt max-size=10m --log-opt max-file=3)
+exec docker run "${container_log_args[@]}" "${docker_args[@]}" "${extra_docker_args[@]}" \
   -e "NPM_CONFIG_PREFIX=$agent_home/.local" \
   "$agent_image" \
   bash -c "$shell_command"

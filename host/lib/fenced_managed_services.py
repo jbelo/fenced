@@ -4,6 +4,7 @@ import shlex
 import time
 from pathlib import PurePosixPath
 
+from fenced_container_logs import ARGS as CONTAINER_LOG_ARGS
 import fenced_model as m
 import fenced_observe as observer
 
@@ -109,7 +110,7 @@ class Adapter:
     def entrypoint(self):
         return list(map(self.expand, self.d['entrypoint'])) if self.d['entrypoint'] else (self.image_config.get('Entrypoint') or [])
     def make_resource(self, resource, labels):
-        args = ['container', 'create', '--name', resource['name'], *labels,
+        args = ['container', 'create', '--name', resource['name'], *labels, *CONTAINER_LOG_ARGS,
                 '--network', self.env.resource('internal')['name'], '--network-alias', self.d['alias'],
                 '--read-only', '--user', self.d['user'], '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges']
         for key, value in self.tmpfs().items(): args += ['--tmpfs', key + ':' + value]

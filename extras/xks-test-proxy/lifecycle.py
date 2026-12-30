@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import tempfile
 
+from fenced_container_logs import ARGS as CONTAINER_LOG_ARGS
 import fenced_model as m
 import fenced_state as state
 from fenced_environment import atomic, require
@@ -135,7 +136,7 @@ fi
     def command(self): return ['-ec', self.startup()]
     def make_resource(self, resource, labels):
         self.reserve()
-        self.env.docker.call('container','create','--name',resource['name'],*labels,
+        self.env.docker.call('container','create','--name',resource['name'],*labels,*CONTAINER_LOG_ARGS,
             '--network',self.env.resource('internal')['name'],'--network-alias','xks-proxy.test',
             '--read-only','--user','0:0','--cap-drop','ALL','--security-opt','no-new-privileges',
             '--tmpfs','/tmp:rw,mode=1777,size=256m',
