@@ -192,10 +192,15 @@ be in the source image. It preserves those exact CLI versions as image fallbacks
 it does not download the current base image's pins.
 
 From the Fenced checkout, choose an unused output tag and use the local source
-image ID. For example on the Mac (use the corresponding context/source on Linux):
+image tag. BuildKit does not accept a bare image ID (`sha256:...`) in `FROM`: it
+treats it as a registry image name and attempts to pull it. Record the source ID
+before building and verify that the tag still refers to it afterwards. For example
+on the Mac (use the corresponding context/source on Linux):
 
 ```sh
-source_id=$(docker --context colima image inspect go-agent-all:latest --format '{{.Id}}')
+source_tag=go-agent-all:latest
+source_id=$(docker --context colima image inspect "$source_tag" --format '{{.Id}}') || exit 1
+printf 'Source: %s (%s)\n' "$source_tag" "$source_id"
 output=go-agent-all:agent-clis-home
 if docker --context colima image inspect "$output" >/dev/null 2>&1; then
   echo "Output tag already exists; choose a new tag" >&2
@@ -205,8 +210,13 @@ tar -czf - host/images/Dockerfile.agent-clis-upgrade \
   scripts/agent-cli-launcher.sh scripts/agent-cli-home.py \
   scripts/install-agent-cli-launchers.py | \
   docker --context colima build --network=none \
-    --build-arg AGENT_IMAGE="$source_id" --tag "$output" \
-    --file host/images/Dockerfile.agent-clis-upgrade -
+    --build-arg AGENT_IMAGE="$source_tag" --tag "$output" \
+    --file host/images/Dockerfile.agent-clis-upgrade - || exit 1
+source_id_after=$(docker --context colima image inspect "$source_tag" --format '{{.Id}}') || exit 1
+if [ "$source_id_after" != "$source_id" ]; then
+  echo "Source image tag changed during the build; do not use the output image" >&2
+  exit 1
+fi
 ```
 
 This never retags or changes `go-agent-all:latest`. The minimal archive contains

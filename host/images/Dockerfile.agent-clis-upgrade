@@ -1,5 +1,6 @@
 # Offline CLI-home support layer for an existing extras-built session image.
-# Build with --network=none and an immutable, locally available AGENT_IMAGE.
+# Build with --network=none and a locally available AGENT_IMAGE tag (not an image ID).
+# Record its image ID before building and verify the tag is unchanged afterwards.
 ARG AGENT_IMAGE
 FROM ${AGENT_IMAGE}
 USER root
