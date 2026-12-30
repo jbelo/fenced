@@ -1,1 +1,29 @@
-{"version": 1, "entries": []}
+{
+  "version": 1,
+  "entries": [
+    {
+      "path": ".local/bin",
+      "kind": "folder",
+      "owner": "session",
+      "mode": "0755"
+    },
+    {
+      "path": ".local/share/claude/versions",
+      "kind": "folder",
+      "owner": "session",
+      "mode": "0700"
+    },
+    {
+      "path": ".local/state/fenced/agent-clis",
+      "kind": "folder",
+      "owner": "session",
+      "mode": "0700"
+    },
+    {
+      "path": ".codex/packages/standalone/releases",
+      "kind": "folder",
+      "owner": "session",
+      "mode": "0700"
+    }
+  ]
+}

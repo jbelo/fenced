@@ -84,6 +84,7 @@ RUN apt-get update && apt-get install -y \
     zlib1g \
     libssl3 \
     perl \
+    python3 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=git-builder /usr/local /usr/local
@@ -95,8 +96,8 @@ ARG NODE_DIST_VERSION
 ARG NODE_SHA256
 ARG LOCKED_NPM=0
 ARG NODE_VERSION
-ARG CODEX_VERSION=latest
-ARG CLAUDE_VERSION=latest
+ARG CODEX_VERSION=0.167.2
+ARG CLAUDE_VERSION=2.1.322
 RUN if [ -n "$NODE_SHA256" ]; then \
       case "$(dpkg --print-architecture)" in arm64) node_arch=arm64;; amd64) node_arch=x64;; *) exit 1;; esac; \
       curl -fL "https://nodejs.org/dist/v${NODE_DIST_VERSION}/node-v${NODE_DIST_VERSION}-linux-${node_arch}.tar.xz" -o /tmp/node.tar.xz && \
@@ -114,6 +115,17 @@ RUN if [ "$LOCKED_NPM" = 1 ]; then \
       ln -s "/opt/fenced-tools/node_modules/@anthropic-ai/claude-code-linux-${cli_arch}/claude" /usr/local/bin/claude; \
     else npm install -g --allow-scripts=@anthropic-ai/claude-code "@openai/codex@${CODEX_VERSION}" "@anthropic-ai/claude-code@${CLAUDE_VERSION}"; fi \
     && codex --version && claude --version
+
+# Preserve actual image executables; native home launchers remain updater-owned.
+COPY scripts/agent-cli-launcher.sh /usr/local/libexec/fenced-agent-cli-launcher
+COPY scripts/agent-cli-home.py /usr/local/libexec/fenced-agent-cli-home.py
+RUN mkdir -p /opt/fenced-tools/image-bin && \
+    for tool in claude codex; do \
+      ln -s "$(readlink -f "/usr/local/bin/$tool")" "/opt/fenced-tools/image-bin/$tool" && \
+      rm "/usr/local/bin/$tool" && \
+      ln -s /usr/local/libexec/fenced-agent-cli-launcher "/usr/local/bin/$tool"; \
+    done && chmod 0755 /usr/local/libexec/fenced-agent-cli-launcher && \
+    claude --version && codex --version
 
 WORKDIR /workspace
 

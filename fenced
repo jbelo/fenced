@@ -30,7 +30,7 @@ Usage: fenced COMMAND [ARGS...]
   host-shell            Enter the pinned host tool shell
   exec COMMAND [ARGS...]  Run a host command with pinned tools
   doctor [ARGS...]       Check host readiness
-  check [--env NAME] [--go] [--url URL] [--json]  Probe current egress
+  check [--env NAME] [--go] [--url URL] [--json]  Probe egress; --agent-clis reports home/image CLI versions
   collect [--status]    Collect agent feedback using protected hub.yaml
   install [OPTIONS]     Install reviewed Fenced code outside workspaces
 

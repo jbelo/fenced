@@ -17,7 +17,7 @@ class BuildTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name);(self.root/'scripts').mkdir();(self.root/'host/images').mkdir(parents=True)
-        for file in ('Dockerfile','Dockerfile.squid','scripts/ssh.sh','host/images/apt-snapshot.sh','host/images/package.json','host/images/package-lock.json'):(self.root/file).write_text('public')
+        for file in ('Dockerfile','Dockerfile.squid','scripts/ssh.sh','scripts/agent-cli-launcher.sh','scripts/agent-cli-home.py','host/images/apt-snapshot.sh','host/images/package.json','host/images/package-lock.json'):(self.root/file).write_text('public')
         for filename in ('package.json','package-lock.json'):
             (self.root/'host/images'/filename).write_bytes((Path(__file__).parents[1]/'images'/filename).read_bytes())
         (self.root/'private-key').write_text('never send')
@@ -48,7 +48,7 @@ class BuildTests(unittest.TestCase):
     def test_failed_pull_retains_minimal_context_and_incomplete_receipt(self):
         self.assertEqual(self.invoke(apply=True,failure=True),1)
         with tarfile.open(self.out/'context.tar') as archive:
-            self.assertEqual(set(archive.getnames()),{'Dockerfile','Dockerfile.squid','scripts/ssh.sh','host/images/apt-snapshot.sh','host/images/package.json','host/images/package-lock.json'})
+            self.assertEqual(set(archive.getnames()),{'Dockerfile','Dockerfile.squid','scripts/ssh.sh','scripts/agent-cli-launcher.sh','scripts/agent-cli-home.py','host/images/apt-snapshot.sh','host/images/package.json','host/images/package-lock.json'})
         self.assertFalse(json.loads((self.out/'receipt.json').read_text())['complete'])
 
     def test_recorded_inputs_are_preserved_in_failure_receipt(self):

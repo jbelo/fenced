@@ -1061,7 +1061,11 @@ if ! getent passwd "$(id -u)" >/dev/null && [ -r /usr/local/lib/libnss_wrapper.s
   export LD_PRELOAD=/usr/local/lib/libnss_wrapper.so
 fi;
 '''
-        cid = self.docker.call(*args, '--entrypoint', '/bin/bash', self.images['agent'], '-lc', identity + ''.join(getattr(self.adapters[key], 'session_setup', lambda: '')() for key in self.manifest['capabilities']) + script)
+        # No foreground network work, terminal output or wait for first installs.
+        bootstrap = ('if [ -r /usr/local/libexec/fenced-agent-cli-home.py ]; then '
+                     'python3 /usr/local/libexec/fenced-agent-cli-home.py bootstrap '
+                     '</dev/null >/dev/null 2>&1 & fi; ')
+        cid = self.docker.call(*args, '--entrypoint', '/bin/bash', self.images['agent'], '-lc', identity + bootstrap + ''.join(getattr(self.adapters[key], 'session_setup', lambda: '')() for key in self.manifest['capabilities']) + script)
         if not defer_start:
             self.docker.call('container', 'start', cid)
         return {'name': name, 'id': cid, 'session_id': uid}

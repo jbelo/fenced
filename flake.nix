@@ -90,6 +90,8 @@
                 install -m 0644 ${./host/lib/fenced_pools.py} "$out/lib/fenced_pools.py"
                 install -m 0644 ${./host/lib/fenced_container_logs.py} "$out/lib/fenced_container_logs.py"
                 install -m 0644 ${./host/lib/fenced_managed_services.py} "$out/lib/fenced_managed_services.py"
+                install -m 0644 ${./host/lib/fenced_agent_clis.py} "$out/lib/fenced_agent_clis.py"
+                install -m 0644 ${./scripts/agent-cli-home.py} "$out/lib/agent-cli-home.py"
                 install -m 0644 ${./host/lib/fenced_check.py} "$out/lib/fenced_check.py"
                 install -m 0644 ${./host/lib/fenced_service_init.py} "$out/lib/fenced_service_init.py"
                 install -m 0644 ${./extras/agent-public-api-runtime/schema.py} "$out/lib/host-extras/public-api-schema.py"

@@ -98,3 +98,66 @@ confirmed oversized `json-file` log, the operator may run
 VM on macOS). This discards that log's contents. Docker owns these files and
 warns that external modification can interfere with logging; normal retention
 uses Docker rotation. Never truncate a guessed path or a directory glob.
+
+## Agent CLI home installations
+
+Manifest sessions start a non-blocking first-install worker as the session user.
+When missing, it installs native Claude Code and standalone Codex into the shared
+private home. It uses a non-blocking home lock, a timeout and one bounded log at
+`~/.local/state/fenced/agent-clis/install.log`. It does not update installed copies,
+start daemons, change authentication files or wait for the network before opening
+the session. A short command session can finish before installation; a later
+session retries missing copies. Existing/imported installs are left alone.
+
+The image keeps Claude 2.1.322 and Codex 0.167.2 as fallback. Home-first PATH is
+unchanged. `/usr/local/bin/claude` and `/usr/local/bin/codex` also hand over to the
+home executable on every call, so a Bash cached image path still uses the home
+copy after installation. Native home links remain owned by the upstream installers.
+The wrappers do not test versions or repair broken home installations. While a
+home executable is missing, ordinary invocations use the image with a notice;
+`update` refuses with installation guidance instead of running the image updater.
+Images built before this support need an image rebuild; old running sessions
+keep their existing image and startup script.
+
+Inside the session, `claude update` and `codex update` use the CLIs' own update
+mechanisms, without root. Claude's native updater remains enabled. Codex supports
+explicit updates and conditional managed-daemon automatic updates; Fenced does
+not start that daemon or schedule updates. Versions are unpinned after the first
+install and shared by every session using that environment home.
+
+On the host, `fenced check --env E --agent-clis [--json]` reports each executable's
+path, version and source (`home` or `image`). It mounts the home read-only in a
+networkless helper, never installs, and does not start services. An unavailable
+version fails the check; a working image fallback is a successful check.
+
+Keep the manifest's desired egress permissions explicit. Claude native downloads
+use `downloads.claude.ai` (the shell installer itself uses `claude.ai`). Codex uses
+`chatgpt.com/codex/install.sh` and `releases.openai.com`; upstream GitHub fallback
+may also require `api.github.com`, `github.com` and
+`release-assets.githubusercontent.com`. Fenced never broadens the manifest.
+Blocked/offline installation leaves the session usable with the pinned copy and
+records the failure in the install log. No login is needed for installation.
+
+To reset an installation, the **operator**, inside the intended session, removes
+only that CLI's installation directory and its home launcher:
+
+```sh
+# Claude installation only; do not remove ~/.claude or ~/.claude.json.
+rm -rf -- "$HOME/.local/share/claude"
+rm -f -- "$HOME/.local/bin/claude"
+# Codex standalone installation only; do not remove ~/.codex itself.
+rm -rf -- "$HOME/.codex/packages/standalone"
+rm -f -- "$HOME/.local/bin/codex"
+```
+
+Remove `~/.local/bin/codex-code-mode-host` only if it is the standalone installer's
+link into that removed directory. Do this with the relevant CLI processes exited;
+other sessions share these files. Existing shell caches of a removed home path
+may need `hash -r`. The next session attempts a fresh install; until it completes,
+the image wrapper uses its pinned fallback. Credentials, settings and histories
+are separate and must not be deleted to reset an installation.
+
+Upstream references: [Claude setup](https://code.claude.com/docs/en/setup),
+[Claude network hosts](https://code.claude.com/docs/en/network-config),
+[Codex installation](https://learn.chatgpt.com/docs/codex/cli), and
+[Codex commands](https://learn.chatgpt.com/docs/developer-commands?surface=cli).

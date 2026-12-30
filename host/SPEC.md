@@ -2267,3 +2267,28 @@ with `--go`/`--url`. JSON has `version: 1`, `environment`, `computed_only: true`
 and `entries`. Successful reporting exits 0; existing check error codes apply.
 Session start prints one line with created/repaired counts before attached startup,
 and reports specific paths on refusal. No reconciliation state file is written.
+
+
+## User-owned agent CLI installations
+
+New supported images retain pinned image executables and use image entry-point
+wrappers that prefer `~/.local/bin/claude` / `~/.local/bin/codex`, forwarding argv
+and exit status. Home-first PATH and native home launchers are unchanged. Wrappers
+perform no version probes; missing home `update` requests refuse with installation
+guidance. They neither repair nor replace an existing home installation.
+
+Session startup schedules one unprivileged background first-install attempt for
+missing native Claude/standalone Codex, with a non-blocking per-home lock, bounded
+runtime and one bounded install log. There is no foreground network wait, no
+installer output in the attached terminal, no host update schedule, and no Fenced
+invocation of updates or daemon startup. Declared home layout owns fixed directory
+creation; provider installers own their installation content. Egress policy and
+credential files are untouched. Failure leaves image fallback available.
+
+`fenced check --env E --agent-clis [--json]` is exclusive with other check modes.
+It uses a networkless helper with read-only home volumes and bounded version
+commands, without starting services or installing anything. JSON version 1 has
+`name` and `clis`, each with `tool`, `path`, `source` (`home`/`image`) and `version`
+(string, or null when unavailable). Exit 0 means both versions were obtained,
+including usable image fallbacks; exit 1 means a version is unavailable. Existing
+configuration/conflict/lock exit codes remain 2/3/4.
