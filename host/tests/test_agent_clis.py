@@ -97,7 +97,7 @@ class AgentCliTests(unittest.TestCase):
         self.assertIn('npm ci --prefix /opt/fenced-tools',dockerfile)
         self.assertIn('npm install -g --allow-scripts=',dockerfile)
         self.assertLess(dockerfile.index('npm install -g'),dockerfile.index('COPY scripts/agent-cli-launcher.sh'))
-        self.assertIn('readlink -f "/usr/local/bin/$tool"',dockerfile)
+        self.assertIn('RUN python3 /tmp/fenced-install-agent-cli-launchers.py',dockerfile)
         pins=json.loads((ROOT/'host/images/package.json').read_text())['dependencies']
         for tool,key in [('CLAUDE','@anthropic-ai/claude-code'),('CODEX','@openai/codex')]:self.assertIn('ARG '+tool+'_VERSION='+pins[key],dockerfile)
 

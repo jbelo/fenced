@@ -119,13 +119,8 @@ RUN if [ "$LOCKED_NPM" = 1 ]; then \
 # Preserve actual image executables; native home launchers remain updater-owned.
 COPY scripts/agent-cli-launcher.sh /usr/local/libexec/fenced-agent-cli-launcher
 COPY scripts/agent-cli-home.py /usr/local/libexec/fenced-agent-cli-home.py
-RUN mkdir -p /opt/fenced-tools/image-bin && \
-    for tool in claude codex; do \
-      ln -s "$(readlink -f "/usr/local/bin/$tool")" "/opt/fenced-tools/image-bin/$tool" && \
-      rm "/usr/local/bin/$tool" && \
-      ln -s /usr/local/libexec/fenced-agent-cli-launcher "/usr/local/bin/$tool"; \
-    done && chmod 0755 /usr/local/libexec/fenced-agent-cli-launcher && \
-    claude --version && codex --version
+COPY scripts/install-agent-cli-launchers.py /tmp/fenced-install-agent-cli-launchers.py
+RUN python3 /tmp/fenced-install-agent-cli-launchers.py && rm /tmp/fenced-install-agent-cli-launchers.py
 
 WORKDIR /workspace
 

@@ -81,7 +81,7 @@ def main():
     for tag in (args.agent_tag, args.proxy_tag):
         require('@' not in tag and ':' in tag.rsplit('/',1)[-1], 'output names require an explicit tag')
         require(tag not in existing, 'output tag already exists: '+tag)
-    files = ['Dockerfile', 'Dockerfile.squid', 'scripts/ssh.sh', 'scripts/agent-cli-launcher.sh', 'scripts/agent-cli-home.py', 'host/images/apt-snapshot.sh', 'host/images/package.json', 'host/images/package-lock.json']
+    files = ['Dockerfile', 'Dockerfile.squid', 'scripts/ssh.sh', 'scripts/agent-cli-launcher.sh', 'scripts/agent-cli-home.py', 'scripts/install-agent-cli-launchers.py', 'host/images/apt-snapshot.sh', 'host/images/package.json', 'host/images/package-lock.json']
     contents = {}
     for filename in files:
         source = ROOT/filename

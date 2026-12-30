@@ -138,8 +138,8 @@ natively with cache disabled. The output directory must be new; existing output
 tags are refused. Put the resulting tags in `image.reference` and `proxy.image`
 in a new profile. Existing initialized profiles require explicit migration.
 
-Only the two Dockerfiles, SSH wrapper, snapshot setup script, and npm manifest/lock
-enter the build context.
+Only the two Dockerfiles, SSH wrapper, agent CLI launcher/bootstrap/swap scripts,
+snapshot setup script, and npm manifest/lock enter the build context.
 The helper records their hashes, the context archive, resolved registry base
 digests, output image IDs, package inventories and agent tool versions. Failed
 runs retain an incomplete receipt and build log for diagnosis. No push, credential
@@ -181,6 +181,54 @@ packages and lifecycle scripts disabled. Claude is linked directly to its
 integrity-verified native package; a missing or unusable binary fails the build. It does not execute the NodeSource setup
 script. Historical Debian metadata expiry is disabled for the snapshot; signature
 verification remains enabled. Upgrading inputs is an explicit reviewed change.
+
+## Add home CLI support to an existing session image
+
+`host/images/Dockerfile.agent-clis-upgrade` adds the home-first Claude/Codex
+wrappers and background first-install worker to an existing base or extras-built
+`all` image, without rebuilding its dependencies. It installs no packages and
+needs no network. Python 3, both existing CLIs and their dependencies must already
+be in the source image. It preserves those exact CLI versions as image fallbacks;
+it does not download the current base image's pins.
+
+From the Fenced checkout, choose an unused output tag and use the local source
+image ID. For example on the Mac (use the corresponding context/source on Linux):
+
+```sh
+source_id=$(docker --context colima image inspect go-agent-all:latest --format '{{.Id}}')
+output=go-agent-all:agent-clis-home
+if docker --context colima image inspect "$output" >/dev/null 2>&1; then
+  echo "Output tag already exists; choose a new tag" >&2
+  exit 1
+fi
+tar -czf - host/images/Dockerfile.agent-clis-upgrade \
+  scripts/agent-cli-launcher.sh scripts/agent-cli-home.py \
+  scripts/install-agent-cli-launchers.py | \
+  docker --context colima build --network=none \
+    --build-arg AGENT_IMAGE="$source_id" --tag "$output" \
+    --file host/images/Dockerfile.agent-clis-upgrade -
+```
+
+This never retags or changes `go-agent-all:latest`. The minimal archive contains
+only those four files. The layer discovers CLIs in `/usr/local/bin` or `/usr/bin`.
+Package symlinks preserve their resolved package targets. Plain executables are
+saved as `.fenced-image-claude` / `.fenced-image-codex` beside their original paths;
+`/opt/fenced-tools/image-bin/` forwards to them, preserving directory-relative
+script resources. The new `/usr/local/bin` wrappers (and original command aliases)
+hand over to a home copy when present. Both fallbacks and wrappers must return
+the original versions at build time with an isolated temporary HOME. Unsupported
+relocations fail the build; the source image is unchanged. Applying the layer to
+an already upgraded image refuses before replacing anything.
+
+**Operator rollout:** after reviewing the new image, change only the selected
+manifest's `image.reference` to the new tag, then run `fenced plan --env E` and
+`fenced create --env E`. Image changes apply to new sessions; existing sessions
+keep their current image. Enter a new session with `fenced shell --env E` and use
+`fenced check --env E --agent-clis` to see the selected paths/versions. Fenced host
+code with home-CLI support must also be installed. Home installation still uses
+the manifest's existing egress permissions; the offline image layer itself does
+not install into or mount any environment home. The host chooses each session's
+uid/gid as usual; the Dockerfile's root user is for image-layer construction.
 
 ## Upgrade an initialized environment's agent image
 

@@ -1,0 +1,12 @@
+# Offline CLI-home support layer for an existing extras-built session image.
+# Build with --network=none and an immutable, locally available AGENT_IMAGE.
+ARG AGENT_IMAGE
+FROM ${AGENT_IMAGE}
+USER root
+RUN if [ -e /opt/fenced-tools/image-bin ] || [ -L /opt/fenced-tools/image-bin ]; then \
+      echo 'Agent CLI home support already installed; use the original source image' >&2; exit 1; \
+    fi
+COPY scripts/agent-cli-launcher.sh /usr/local/libexec/fenced-agent-cli-launcher
+COPY scripts/agent-cli-home.py /usr/local/libexec/fenced-agent-cli-home.py
+COPY scripts/install-agent-cli-launchers.py /tmp/fenced-install-agent-cli-launchers.py
+RUN python3 /tmp/fenced-install-agent-cli-launchers.py && rm /tmp/fenced-install-agent-cli-launchers.py
